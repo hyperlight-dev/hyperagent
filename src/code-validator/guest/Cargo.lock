@@ -1232,8 +1232,8 @@ dependencies = [
  "napi-derive-backend",
  "proc-macro2",
  "quote",
- "unicode-ident",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
