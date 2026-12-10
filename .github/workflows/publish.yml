@@ -59,9 +59,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@v1.10.0
-        with:
-          rust-toolchain: "1.89"
+      - uses: hyperlight-dev/ci-setup-workflow@v2.3.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -143,9 +141,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@v1.10.0
-        with:
-          rust-toolchain: "1.89"
+      - uses: hyperlight-dev/ci-setup-workflow@v2.3.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -350,9 +346,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@v1.10.0
-        with:
-          rust-toolchain: "1.89"
+      - uses: hyperlight-dev/ci-setup-workflow@v2.3.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
