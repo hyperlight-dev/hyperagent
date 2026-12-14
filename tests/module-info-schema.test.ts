@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import ts from "typescript";
+import { parse } from "@babel/parser";
+import {
+  isArrayExpression,
+  isIdentifier,
+  isObjectExpression,
+  isObjectProperty,
+  isStringLiteral,
+  traverseFast,
+  type Node,
+  type ObjectProperty,
+} from "@babel/types";
 
 import { moduleInfoParameters } from "../src/agent/module-info-schema.js";
 
@@ -164,13 +174,13 @@ function collectTsFiles(dir: string, acc: string[] = []): string[] {
 }
 
 /** AST equivalent of `declaresArray` for a `type` property initializer. */
-function astTypeDeclaresArray(initializer: ts.Expression): boolean {
-  if (ts.isStringLiteral(initializer)) {
-    return initializer.text === "array";
+function astTypeDeclaresArray(initializer: Node): boolean {
+  if (isStringLiteral(initializer)) {
+    return initializer.value === "array";
   }
-  if (ts.isArrayLiteralExpression(initializer)) {
+  if (isArrayExpression(initializer)) {
     return initializer.elements.some(
-      (el) => ts.isStringLiteral(el) && el.text === "array",
+      (el) => isStringLiteral(el) && el.value === "array",
     );
   }
   return false;
@@ -180,39 +190,65 @@ function findSchemaViolationsInSource(
   filePath: string,
   source: string,
 ): string[] {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    /* setParentNodes */ true,
-  );
+  const sourceFile = parse(source, {
+    sourceFilename: filePath,
+    sourceType: "module",
+    plugins: ["typescript"],
+  });
   const violations: string[] = [];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node)) {
-      let typeProp: ts.PropertyAssignment | undefined;
+  traverseFast(sourceFile, (node) => {
+    if (isObjectExpression(node)) {
+      let typeProp: ObjectProperty | undefined;
       let hasItems = false;
       for (const prop of node.properties) {
-        if (!ts.isPropertyAssignment(prop)) continue;
-        const name = prop.name.getText(sourceFile);
+        if (!isObjectProperty(prop) || prop.computed) continue;
+        const name = isIdentifier(prop.key)
+          ? prop.key.name
+          : isStringLiteral(prop.key)
+            ? prop.key.value
+            : undefined;
         if (name === "type") typeProp = prop;
         if (name === "items") hasItems = true;
       }
-      if (typeProp && astTypeDeclaresArray(typeProp.initializer) && !hasItems) {
-        const { line, character } = sourceFile.getLineAndCharacterOfPosition(
-          typeProp.getStart(sourceFile),
-        );
-        violations.push(`${filePath}:${line + 1}:${character + 1}`);
+      if (typeProp && astTypeDeclaresArray(typeProp.value) && !hasItems) {
+        if (!typeProp.loc) {
+          throw new Error(`Missing schema property location in ${filePath}`);
+        }
+        const { line, column } = typeProp.loc.start;
+        violations.push(`${filePath}:${line}:${column + 1}`);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
+  });
   return violations;
 }
 
 describe("all agent tool schemas (static source scan)", () => {
+  it("finds nested array types and reports their source locations", () => {
+    const source = [
+      "const schema: unknown = {",
+      '  properties: { values: { "type": ["string", "array"] } },',
+      '  other: { type: "array" },',
+      "};",
+    ].join("\n");
+    expect(findSchemaViolationsInSource("schema.ts", source)).toEqual([
+      "schema.ts:2:27",
+      "schema.ts:3:12",
+    ]);
+  });
+
+  it("accepts items and ignores schema-like comments and strings", () => {
+    const source = `
+      // { type: "array" }
+      const text = '{ type: "array" }';
+      const schema = {
+        type: "array",
+        items: { type: "string" },
+      } satisfies Record<string, unknown>;
+    `;
+    expect(findSchemaViolationsInSource("schema.ts", source)).toEqual([]);
+  });
+
   it("no schema literal declares an array type without items", () => {
     const files = collectTsFiles(AGENT_SRC_DIR);
     // Sanity: ensure the scan actually found source to inspect.
