@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Import hyperlight-js directly
-import { SandboxBuilder } from "../deps/js-host-api/lib.js";
+import { HostFunctionModule, SandboxBuilder } from "../deps/js-host-api/lib.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -49,21 +49,20 @@ const PPTX_MODULES = [
 
 describe("hyperlight host module + user module integration", () => {
   it("should compile handler that imports host:* FIRST, then ha:*", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register mock fs-write host module
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
       size: data?.length ?? 0,
     })) as any);
 
+    const proto = await builder.setHostFunctionModules([fsWrite]).build();
     const sandbox = await proto.loadRuntime();
 
     // Register all pptx dependencies
@@ -98,21 +97,20 @@ export function handler(event) {
   });
 
   it("should compile handler that imports ha:* FIRST, then host:*", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register mock fs-write host module
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
       size: data?.length ?? 0,
     })) as any);
 
+    const proto = await builder.setHostFunctionModules([fsWrite]).build();
     const sandbox = await proto.loadRuntime();
 
     // Register all pptx dependencies
@@ -147,21 +145,20 @@ export function handler(event) {
   });
 
   it("should work with exportToFile helper that depends on host:fs-write", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register mock fs-write host module
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
       size: data?.length ?? 0,
     })) as any);
 
+    const proto = await builder.setHostFunctionModules([fsWrite]).build();
     const sandbox = await proto.loadRuntime();
 
     // Register all pptx dependencies
@@ -194,21 +191,20 @@ export function handler(event) {
   });
 
   it("should work with named import from host:* module", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register mock fs-write host module
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
       size: data?.length ?? 0,
     })) as any);
 
+    const proto = await builder.setHostFunctionModules([fsWrite]).build();
     const sandbox = await proto.loadRuntime();
 
     // Register all pptx dependencies
@@ -242,26 +238,27 @@ export function handler(event) {
   });
 
   it("should handle multiple host modules with ha:* modules", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register multiple host modules
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
     })) as any);
 
-    const fetch = proto.hostModule("fetch");
+    const fetch = new HostFunctionModule("fetch");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fetch.register("fetchJSON", ((url: string) => ({
       data: { mock: true, url },
     })) as any);
 
+    const proto = await builder
+      .setHostFunctionModules([fsWrite, fetch])
+      .build();
     const sandbox = await proto.loadRuntime();
 
     // Register pptx modules
@@ -301,20 +298,19 @@ export function handler(event) {
   });
 
   it("should fail gracefully when exportToFile is called without fsWrite module", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register fs-write host module (but handler won't import it)
-    const fsWrite = proto.hostModule("fs-write");
+    const fsWrite = new HostFunctionModule("fs-write");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     fsWrite.register("writeFileBinary", ((path: string, data: Buffer) => ({
       ok: true,
     })) as any);
 
+    const proto = await builder.setHostFunctionModules([fsWrite]).build();
     const sandbox = await proto.loadRuntime();
 
     for (const name of PPTX_MODULES) {
@@ -347,10 +343,9 @@ export function handler(event) {
 
   it("should fail at compile time when importing unregistered host module", async () => {
     const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(16 * 1024 * 1024)
-      .setInputBufferSize(512 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
+      .setScratchSize(32 * 1024 * 1024)
+      .setInputTransportBufferSize(512 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024)
       .build();
 
     // DON'T register any host modules

@@ -1132,20 +1132,17 @@ fn check_handler_has_return(source: &str) -> bool {
                             continue;
                         }
                     }
-                    b'=' => {
-                        // Skip arrow function bodies: => { ... }
-                        if rest[i..].starts_with("=>") {
-                            let after_arrow = rest[i + 2..].trim_start();
-                            if after_arrow.starts_with('{') {
-                                // Find the position of the opening brace in the
-                                // original rest slice and skip the braced body
-                                let arrow_brace_offset = rest.len() - after_arrow.len();
-                                if let Some(after_nested) =
-                                    skip_nested_block(rest, arrow_brace_offset)
-                                {
-                                    i = after_nested;
-                                    continue;
-                                }
+                    // Skip arrow function bodies: => { ... }
+                    b'=' if rest[i..].starts_with("=>") => {
+                        let after_arrow = rest[i + 2..].trim_start();
+                        if after_arrow.starts_with('{') {
+                            // Find the position of the opening brace in the
+                            // original rest slice and skip the braced body
+                            let arrow_brace_offset = rest.len() - after_arrow.len();
+                            if let Some(after_nested) = skip_nested_block(rest, arrow_brace_offset)
+                            {
+                                i = after_nested;
+                                continue;
                             }
                         }
                     }

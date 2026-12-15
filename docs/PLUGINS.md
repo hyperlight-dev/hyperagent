@@ -34,13 +34,13 @@ measure, so the system includes multiple layers of defence.
 
 ## How Plugins Work
 
-The Hyperlight JS host function API (PR #500) lets Node.js code register
+The Hyperlight JS host function API lets Node.js code register
 functions that guest JavaScript can import:
 
 ```
 Host (Node.js)                         Guest (micro-VM)
 ┌──────────────────────┐               ┌──────────────────────┐
-│  proto.hostModule()  │               │                      │
+│ HostFunctionModule  │               │                      │
 │    .register('fn',   │◄── require ───│  const m = require   │
 │       callback)      │               │    ("host:name")     │
 │                      │── return ────►│                      │
@@ -852,21 +852,25 @@ shared sandbox tool (`src/sandbox/tool.js`). Here's how it all connects.
 registration is an object with `{ name, createHostFunctions, config }`.
 On the next `executeJavaScript()` call, the sandbox rebuilds and calls
 each plugin's `createHostFunctions(config)` to get the host functions,
-then registers them between `builder.build()` (returns the `ProtoJSSandbox`)
-and `proto.loadRuntime()` — exactly when host functions must be registered.
+then registers them on fresh `HostFunctionModule` objects and supplies those
+to `builder.setHostFunctionModules()` before `builder.build()`.
 
 ```
-  SandboxBuilder.build()
+  SandboxBuilder
         │
         ▼
-  ProtoJSSandbox
-        │
         │  for each enabled plugin:
         │    1. hostFuncs = plugin.createHostFunctions(config)
         │    2. for each [moduleName, functions] in hostFuncs:
-        │         mod = proto.hostModule(moduleName)
+        │         mod = new HostFunctionModule(moduleName)
         │         for each [fnName, fn] in functions:
         │           mod.register(fnName, fn)
+        │
+        ▼
+  builder.setHostFunctionModules(modules)
+        │
+        ▼
+  proto = await builder.build()
         │
         ▼
   proto.loadRuntime()
@@ -893,7 +897,7 @@ export function createHostFunctions(config) {
 
 The host (`src/sandbox/tool.js`) then registers these functions on the plugin's
 behalf. This completely closes the "GAP 2" attack vector where a malicious
-plugin could call `proto.hostModule()` to register arbitrary undeclared
+plugin could access the sandbox builder to register arbitrary undeclared
 modules. With the declarative API:
 
 1. Plugin code runs in Node.js (not sandboxed) but never sees `proto`

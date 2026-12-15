@@ -269,7 +269,7 @@ Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) before 
 - GitHub CLI for authentication, or a `GITHUB_TOKEN`
 - Docker for the container option
 - Node.js 22+ for npm/source installs
-- Rust toolchain and `just` for source development
+- Rust toolchains and `just` for source development (`just setup` installs the pinned host and guest toolchains)
 
 ### GitHub Authentication
 

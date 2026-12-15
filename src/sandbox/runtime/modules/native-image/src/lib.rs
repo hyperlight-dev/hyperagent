@@ -21,9 +21,11 @@ fn value_to_bytes(val: Value<'_>) -> QjsResult<Vec<u8>> {
     }
     if let Some(obj) = val.as_object()
         && let Some(array) = obj.as_typed_array::<u8>()
-        && let Some(bytes) = array.as_bytes()
     {
-        return Ok(bytes.to_vec());
+        // SAFETY: Copy immediately without running JS while the slice is borrowed.
+        if let Some(bytes) = unsafe { array.as_bytes() } {
+            return Ok(bytes.to_vec());
+        }
     }
     Err(Exception::throw_type(
         val.ctx(),
