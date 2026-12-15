@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@babel/parser": "^7.29.17",
-    "@babel/types": "^7.29.17",
+    "@babel/types": "^8.1.5",
     "@types/marked-terminal": "^6.1.1",
     "@types/node": "^26.0.0",
     "@types/pngjs": "^6.0.5",
