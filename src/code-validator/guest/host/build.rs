@@ -135,17 +135,22 @@ fn build_runtime() -> PathBuf {
     let cflags = cflags.replace('\\', "/");
 
     let mut cargo_cmd = cargo_hyperlight::cargo().unwrap();
+    cargo_cmd
+        .toolchain_file(runtime_dir.join("rust-toolchain.toml"))
+        .unwrap_or_else(|error| panic!("Could not select analysis guest toolchain: {error:#}"));
     let cmd = cargo_cmd
+        .current_dir(runtime_dir)
         .arg("build")
         .arg("--profile")
         .arg(cargo_profile)
-        .arg("-v")
         .arg("--target-dir")
         .arg(&target_dir)
         .arg("--manifest-path")
         .arg(&manifest_path)
         .arg("--locked")
         .env_clear_cargo()
+        // The host clippy driver cannot compile the guest's older target spec.
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         // cargo-hyperlight >= 0.1.12 strips --target-dir from the forwarded cargo
         // args (re-applying only --target), so set CARGO_TARGET_DIR explicitly to
         // keep the guest build in its own dir and avoid a .cargo-lock deadlock.

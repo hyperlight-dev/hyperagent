@@ -75,3 +75,12 @@ fn main() -> anyhow::Result<()> {
 
 // For hyperlight builds: the lib's `guest` module provides hyperlight_main,
 // guest_dispatch_function, and all plumbing. Nothing else needed here.
+
+#[cfg(hyperlight)]
+unsafe extern "C" {
+    fn hyperlight_main();
+}
+
+#[cfg(hyperlight)]
+#[used]
+static _FORCE_GUEST_LINK: unsafe extern "C" fn() = hyperlight_main;

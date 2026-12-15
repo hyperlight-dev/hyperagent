@@ -14,7 +14,10 @@ import { appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 const require = createRequire(import.meta.url);
-const { SandboxBuilder } = require("@hyperlight-dev/js-host-api");
+const {
+  HostFunctionModule,
+  SandboxBuilder,
+} = require("@hyperlight-dev/js-host-api");
 
 // ── Defaults ─────────────────────────────────────────────────────────
 
@@ -235,7 +238,7 @@ export function createSandboxTool(options = {}) {
 
   // ── Plugin Registrations ─────────────────────────────────────
   //
-  // Plugins register host functions on the proto BEFORE loadRuntime().
+  // Plugins supply host-function modules before the sandbox is built.
   // Set via setPlugins() — the sandbox rebuilds lazily on the next
   // executeJavaScript() call so plugin changes take effect.
 
@@ -415,12 +418,12 @@ export function createSandboxTool(options = {}) {
       }
       return;
     }
-    // Skip if sandbox is poisoned — its state is corrupt/reset.
+    // Skip if sandbox is not ready — its state is corrupt/reset.
     // Saving would overwrite the good stash from before the poison event.
-    if (loadedSandbox.poisoned) {
+    if (loadedSandbox.status !== "ready") {
       if (verbose) {
         verboseLog(
-          "[sandbox] autoSaveState: SKIP - sandbox is POISONED, preserving existing stash",
+          "[sandbox] autoSaveState: SKIP - sandbox is not ready, preserving existing stash",
         );
       }
       return;
@@ -446,9 +449,7 @@ export function createSandboxTool(options = {}) {
     }
     try {
       if (verbose) {
-        verboseLog(
-          "[sandbox] autoSaveState: CALLING _save_state handler...",
-        );
+        verboseLog("[sandbox] autoSaveState: CALLING _save_state handler...");
       }
       // The handler calls sidecar.stash() which stores state in savedSharedState
       const result = await loadedSandbox.callHandler(
@@ -829,14 +830,16 @@ export function createSandboxTool(options = {}) {
     // Memory sizes — overrides win over config defaults.
     const effectiveHeapMb = heapOverrideMb ?? config.heapSizeMb;
     const effectiveScratchMb = scratchOverrideMb ?? config.scratchSizeMb;
-    builder.setHeapSize(effectiveHeapMb * BYTES_PER_MB);
-    builder.setScratchSize(effectiveScratchMb * BYTES_PER_MB);
+    // Hyperlight 0.20 shares scratch between heap, stack, and transport pools.
+    builder.setScratchSize(
+      (effectiveHeapMb + effectiveScratchMb) * BYTES_PER_MB,
+    );
 
     // Buffer sizes — overrides win over config defaults.
     const effectiveInputKb = inputBufferOverrideKb ?? config.inputBufferKb;
     const effectiveOutputKb = outputBufferOverrideKb ?? config.outputBufferKb;
-    builder.setInputBufferSize(effectiveInputKb * BYTES_PER_KB);
-    builder.setOutputBufferSize(effectiveOutputKb * BYTES_PER_KB);
+    builder.setInputTransportBufferSize(effectiveInputKb * BYTES_PER_KB);
+    builder.setOutputTransportBufferSize(effectiveOutputKb * BYTES_PER_KB);
 
     // Capture guest console.log/print output via host callback.
     // Each print message is pushed to capturedConsoleOutput and
@@ -844,8 +847,6 @@ export function createSandboxTool(options = {}) {
     builder.setHostPrintFn((message) => {
       capturedConsoleOutput.push(message);
     });
-
-    const proto = await builder.build();
 
     // ── Register internal state sidecar host functions ────────
     //
@@ -860,7 +861,8 @@ export function createSandboxTool(options = {}) {
     // Solution: Store each value separately with individual host function
     // calls, so binary data is always a top-level argument.
 
-    const stateSidecar = proto.hostModule("_state-sidecar");
+    const stateSidecar = new HostFunctionModule("_state-sidecar");
+    const hostModules = new Map([["_state-sidecar", stateSidecar]]);
 
     stateSidecar.register("stashKey", (key, value) => {
       // value is top-level — Buffer if Uint8Array, preserved via sidecar
@@ -900,7 +902,7 @@ export function createSandboxTool(options = {}) {
     // Each plugin's createHostFunctions(config) returns:
     //   { moduleName: { fnName: fn, ... }, ... }
     //
-    // The host then calls proto.hostModule(moduleName).register(fnName, fn)
+    // The host then creates HostFunctionModule objects and registers functions,
     // for each function, verifying against the plugin manifest's hostModules.
 
     /** @type {string[]} Plugins that failed to register (for error surfacing) */
@@ -941,7 +943,11 @@ export function createSandboxTool(options = {}) {
             continue; // Skip this module but continue with others
           }
 
-          const mod = proto.hostModule(moduleName);
+          let mod = hostModules.get(moduleName);
+          if (!mod) {
+            mod = new HostFunctionModule(moduleName);
+            hostModules.set(moduleName, mod);
+          }
           for (const [fnName, fn] of Object.entries(functions)) {
             if (typeof fn !== "function") {
               console.error(
@@ -971,6 +977,8 @@ export function createSandboxTool(options = {}) {
     // Store failed registrations for actionable error messages later.
     lastFailedPluginRegistrations = failedPluginRegistrations;
 
+    builder.setHostFunctionModules([...hostModules.values()]);
+    const proto = await builder.build();
     jsSandbox = await proto.loadRuntime();
 
     if (verbose) {
@@ -2111,7 +2119,13 @@ export function createSandboxTool(options = {}) {
 
       // ── Attempt recovery ───────────────────────────────────
       try {
-        if (loadedSandbox && loadedSandbox.poisoned && currentSnapshot) {
+        if (loadedSandbox?.status === "unrecoverable") {
+          invalidateSandbox();
+        } else if (
+          loadedSandbox &&
+          loadedSandbox.status === "poisoned" &&
+          currentSnapshot
+        ) {
           await loadedSandbox.restore(currentSnapshot);
           // Mark guest state as stale — the restored snapshot doesn't include
           // state changes from the execution that just failed. The host-side

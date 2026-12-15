@@ -6,13 +6,14 @@
 //
 // ─────────────────────────────────────────────────────────────────────
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
 import { createSandboxTool, parsePositiveInt } from "../src/sandbox/tool.js";
+import { LoadedJSSandbox, SandboxStatus } from "../deps/js-host-api/lib.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -593,6 +594,35 @@ describe("execute_javascript (named handlers)", () => {
     expect(r.result).toEqual({ answer: 42 });
     expect(r.timing).toBeDefined();
     expect(r.stats).toBeDefined();
+  });
+
+  it("passes Uint8Array subviews to native compression and image modules", async () => {
+    const nativeTool = createSandboxTool();
+    await nativeTool.registerHandler(
+      "native-subviews",
+      `
+import { deflate, inflate } from "ha:ziplib";
+import { get_image_dimensions as getImageDimensions } from "ha:image";
+
+export function handler() {
+  const data = new Uint8Array([99, 0, 127, 128, 255, 88]).subarray(1, 5);
+  const compressed = new Uint8Array(deflate(data));
+  const gif = new Uint8Array([99, 71, 73, 70, 56, 57, 97, 10, 0, 20, 0, 88]);
+  return {
+    bytes: Array.from(inflate(compressed)),
+    dimensions: getImageDimensions(gif.subarray(1, 11), "gif"),
+  };
+}
+`,
+      { isModule: true },
+    );
+
+    const result = await nativeTool.executeJavaScript("native-subviews");
+    expect(result.success).toBe(true);
+    expect(result.result).toEqual({
+      bytes: [0, 127, 128, 255],
+      dimensions: { width: 10, height: 20 },
+    });
   });
 
   it("should pass event data to handler", async () => {
@@ -1934,6 +1964,45 @@ describe("auto shared-state preservation", () => {
     const check2 = await tool.executeJavaScript("read-state");
     expect(check2.success).toBe(true);
     expect(check2.result).toEqual({ version: 2, data: "from-v2" });
+  });
+
+  it("should rebuild an unrecoverable sandbox without losing saved state", async () => {
+    const tool = createSandboxTool();
+    loadSaveRestoreModules(tool);
+    await tool.registerHandler(
+      "recover",
+      `
+import { get, set } from "ha:shared-state";
+let runs = 0;
+export function handler(event) {
+  if (event.fail) throw new Error("guest failure");
+  if (event.value) set("value", event.value);
+  return { runs: ++runs, value: get("value") };
+}
+`,
+      { isModule: true },
+    );
+    expect(
+      (await tool.executeJavaScript("recover", { value: 42 })).result,
+    ).toEqual({
+      runs: 1,
+      value: 42,
+    });
+
+    const status = vi
+      .spyOn(LoadedJSSandbox.prototype, "status", "get")
+      .mockReturnValue(SandboxStatus.Unrecoverable);
+    try {
+      expect(
+        (await tool.executeJavaScript("recover", { fail: true })).success,
+      ).toBe(false);
+    } finally {
+      status.mockRestore();
+    }
+
+    const recovered = await tool.executeJavaScript("recover");
+    expect(recovered.success).toBe(true);
+    expect(recovered.result).toEqual({ runs: 1, value: 42 });
   });
 
   it("should preserve binary data as native Uint8Array, not base64 or JSON array", async () => {

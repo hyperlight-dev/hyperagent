@@ -15,23 +15,31 @@ import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
 
 // Import hyperlight-js directly
-import { SandboxBuilder } from "../deps/js-host-api/lib.js";
+import { HostFunctionModule, SandboxBuilder } from "../deps/js-host-api/lib.js";
 
 // Import the fetch plugin createHostFunctions function
 import { createHostFunctions } from "../plugins/fetch/index.js";
 
 /**
- * Helper to register fetch plugin host functions on a proto sandbox.
+ * Helper to register fetch plugin host functions on a sandbox builder.
  * This mirrors what sandbox-tool.js does with the declarative API.
  */
-function registerFetchPlugin(proto: any, config: object) {
+function registerFetchPlugin(builder: SandboxBuilder, config: object) {
   const hostFuncs = createHostFunctions(config);
+  const modules: HostFunctionModule[] = [];
   for (const [moduleName, functions] of Object.entries(hostFuncs)) {
-    const mod = proto.hostModule(moduleName);
+    const mod = new HostFunctionModule(moduleName);
     for (const [fnName, fn] of Object.entries(functions)) {
-      mod.register(fnName, fn);
+      if (typeof fn !== "function") {
+        throw new TypeError(
+          `Host function ${moduleName}.${fnName} is not callable`,
+        );
+      }
+      mod.register(fnName, (...args) => fn(...args));
     }
+    modules.push(mod);
   }
+  builder.setHostFunctionModules(modules);
 }
 
 // ── Test server setup ──────────────────────────────────────────────────
@@ -102,19 +110,18 @@ describe("fetch plugin binary downloads", () => {
   // For now, we test the plugin registration and the handler code paths.
 
   it("should have fetchBinary function registered", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(4 * 1024 * 1024)
-      .setInputBufferSize(128 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(20 * 1024 * 1024)
+      .setInputTransportBufferSize(128 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register fetch plugin with test domain
-    registerFetchPlugin(proto, {
+    registerFetchPlugin(builder, {
       allowedDomains: ["httpbin.org"],
       allowedContentTypes: ["image/png", "image/jpeg", "application/json"],
     });
 
+    const proto = await builder.build();
     const sandbox = await proto.loadRuntime();
 
     // Handler that checks if fetchBinary exists
@@ -148,17 +155,16 @@ export function handler(event) {
   });
 
   it("should detect binary content types correctly in handler code", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(4 * 1024 * 1024)
-      .setInputBufferSize(128 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(20 * 1024 * 1024)
+      .setInputTransportBufferSize(128 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
-    registerFetchPlugin(proto, {
+    registerFetchPlugin(builder, {
       allowedDomains: ["example.com"],
     });
 
+    const proto = await builder.build();
     const sandbox = await proto.loadRuntime();
 
     // Handler that tests content-type detection logic
@@ -215,17 +221,16 @@ export function handler(event) {
   });
 
   it("should handle Uint8Array concatenation correctly", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(4 * 1024 * 1024)
-      .setInputBufferSize(128 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(20 * 1024 * 1024)
+      .setInputTransportBufferSize(128 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
-    registerFetchPlugin(proto, {
+    registerFetchPlugin(builder, {
       allowedDomains: ["example.com"],
     });
 
+    const proto = await builder.build();
     const sandbox = await proto.loadRuntime();
 
     // Handler that tests Uint8Array chunk combination
@@ -271,15 +276,13 @@ export function handler(event) {
   });
 
   it("should preserve binary data through host function round-trip", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(4 * 1024 * 1024)
-      .setInputBufferSize(128 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(20 * 1024 * 1024)
+      .setInputTransportBufferSize(128 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Register a mock host module that returns binary data
-    const mockBinary = proto.hostModule("mock-binary");
+    const mockBinary = new HostFunctionModule("mock-binary");
     const testData = Buffer.from([0, 1, 127, 128, 200, 255]);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockBinary.register("getData", (() => testData) as any);
@@ -295,6 +298,7 @@ export function handler(event) {
       };
     }) as any);
 
+    const proto = await builder.setHostFunctionModules([mockBinary]).build();
     const sandbox = await proto.loadRuntime();
 
     sandbox.addHandler(
@@ -341,15 +345,13 @@ export function handler(event) {
   });
 
   it("demonstrates why readBinary is needed for binary data", async () => {
-    const proto = await new SandboxBuilder()
-      .setHeapSize(16 * 1024 * 1024)
-      .setScratchSize(4 * 1024 * 1024)
-      .setInputBufferSize(128 * 1024)
-      .setOutputBufferSize(2 * 1024 * 1024)
-      .build();
+    const builder = new SandboxBuilder()
+      .setScratchSize(20 * 1024 * 1024)
+      .setInputTransportBufferSize(128 * 1024)
+      .setOutputTransportBufferSize(2 * 1024 * 1024);
 
     // Mock a host module that simulates what readBinary does
-    const mockFetch = proto.hostModule("mock-fetch");
+    const mockFetch = new HostFunctionModule("mock-fetch");
 
     // All byte values 0-255
     const allBytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
@@ -358,6 +360,7 @@ export function handler(event) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockFetch.register("readBinary", (() => allBytes) as any);
 
+    const proto = await builder.setHostFunctionModules([mockFetch]).build();
     const sandbox = await proto.loadRuntime();
 
     sandbox.addHandler(

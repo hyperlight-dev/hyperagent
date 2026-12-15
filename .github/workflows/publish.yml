@@ -66,16 +66,18 @@ jobs:
 
       - name: Install musl tools and rebuild for musl target
         if: matrix.build == 'linux-musl'
+        env:
+          HYPERLIGHT_JS_RUNTIME_MANIFEST_PATH: ${{ github.workspace }}/src/sandbox/runtime/Cargo.toml
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           rustup target add x86_64-unknown-linux-musl
 
           # Rebuild hyperlight-js NAPI addon targeting musl in release mode.
           # deps/js-host-api is a symlink into the hyperlight-js release-tag checkout,
-          # which pins its own Rust toolchain via rust-toolchain.toml (currently 1.90).
+          # which pins its own host Rust toolchain via rust-toolchain.toml.
           # rustup honours that pin from the cwd, so the musl target must be added to
           # THAT toolchain here — the top-level `rustup target add` only covered the
-          # default 1.89 toolchain, so the cross-compile failed with
+          # default toolchain, so the cross-compile failed with
           # "error[E0463]: can't find crate for `core`".
           cd "$GITHUB_WORKSPACE/deps/js-host-api"
           rustup target add x86_64-unknown-linux-musl
