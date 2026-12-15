@@ -32,6 +32,10 @@ updates:
     directories:
       - "/"
       - "/src/code-validator/guest"
+    groups:
+      babel:
+        patterns:
+          - "@babel/*"
     cooldown:
       default-days: 7
     schedule:
