@@ -2635,6 +2635,8 @@ const commandsCmd = defineCommand("commands", async () => ({
     "commands: " + cmdsJson,
     "fs: hostFs",
     "customCommands: [" + customCmds.join(", ") + "]",
+    // QuickJS has no real timers; Hyperlight enforces CPU and wall-clock limits.
+    "executionLimits: { maxExecutionTimeMs: Infinity }",
   ];
   const bashOpts = bashOptParts.join(",\n    ");
 
