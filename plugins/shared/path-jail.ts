@@ -108,8 +108,33 @@ export function validatePath(
       return { valid: false, error: "Invalid path: exceeds maximum length" };
     }
 
-    // Step 2: resolve against BASEDIR, not CWD
-    const absPath = resolve(baseDir, targetPath);
+    // Step 2: resolve against BASEDIR, not CWD. The trusted root may have
+    // symlinked ancestors (e.g. macOS /var -> /private/var); the jail itself
+    // must not be a symlink, but its trusted ancestors are not guest input.
+    const jail = resolve(baseDir);
+    let canonicalBase = jail;
+    if (existsSync(jail)) {
+      if (lstatSync(jail).isSymbolicLink()) {
+        return {
+          valid: false,
+          error: "Access denied: symlinks are not permitted",
+        };
+      }
+      canonicalBase = realpathSync(jail);
+    }
+    let absPath = resolve(jail, targetPath);
+
+    // A guest may provide an absolute path through the trusted root's alias,
+    // or through its canonical spelling. Reject all other paths before walking
+    // ancestors (e.g. /etc may itself be a symlink on macOS).
+    if (!isOutsideJail(absPath, jail)) {
+      absPath = join(canonicalBase, relative(jail, absPath));
+    } else if (isOutsideJail(absPath, canonicalBase)) {
+      return {
+        valid: false,
+        error: "Access denied: path is outside allowed directory",
+      };
+    }
 
     // Step 3: Belt-and-braces — reject surviving ".." segments
     const segments = absPath.split(sep);
@@ -132,9 +157,9 @@ export function validatePath(
       // Stop at baseDir — ancestors above the jail were validated
       // at registration time.
       let current = absPath;
-      while (current !== dirname(current)) {
+      while (current !== canonicalBase && current !== dirname(current)) {
         current = dirname(current);
-        if (current === baseDir) break;
+        if (current === canonicalBase) break;
         try {
           const parentStat = lstatSync(current);
           if (parentStat.isSymbolicLink()) {
@@ -162,7 +187,7 @@ export function validatePath(
     }
 
     // Step 5: Boundary check — must be within base dir
-    if (isOutsideJail(absPath, baseDir)) {
+    if (isOutsideJail(absPath, canonicalBase)) {
       return {
         valid: false,
         error: "Access denied: path is outside allowed directory",
@@ -170,7 +195,7 @@ export function validatePath(
     }
 
     // Step 6: Dotfile check — WITHIN the jail only
-    const rel = relative(baseDir, absPath);
+    const rel = relative(canonicalBase, absPath);
     const relSegments = rel.split(sep);
     for (const part of relSegments) {
       if (part.startsWith(".") && part !== "." && part !== "..") {
@@ -185,7 +210,7 @@ export function validatePath(
     try {
       if (existsSync(absPath)) {
         const canonical = realpathSync(absPath);
-        if (isOutsideJail(canonical, baseDir)) {
+        if (isOutsideJail(canonical, canonicalBase)) {
           return {
             valid: false,
             error: "Access denied: path is outside allowed directory",
@@ -204,7 +229,7 @@ export function validatePath(
       }
       if (existsSync(ancestor)) {
         const canonAncestor = realpathSync(ancestor);
-        if (isOutsideJail(canonAncestor, baseDir)) {
+        if (isOutsideJail(canonAncestor, canonicalBase)) {
           return {
             valid: false,
             error: "Access denied: path is outside allowed directory",

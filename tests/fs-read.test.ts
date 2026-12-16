@@ -18,6 +18,7 @@ import {
   symlinkSync,
   rmSync,
   existsSync,
+  realpathSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -133,7 +134,7 @@ describe("validatePath", () => {
 
       const result = validatePath("test.txt", baseDir);
       expect(result.valid).toBe(true);
-      expect(result.realPath).toBe(testFile);
+      expect(result.realPath).toBe(realpathSync(testFile));
     });
 
     it("should resolve nested relative paths against baseDir", () => {
@@ -144,7 +145,7 @@ describe("validatePath", () => {
 
       const result = validatePath("sub/nested.txt", baseDir);
       expect(result.valid).toBe(true);
-      expect(result.realPath).toBe(testFile);
+      expect(result.realPath).toBe(realpathSync(testFile));
     });
 
     it("should accept absolute paths within baseDir", () => {
@@ -158,7 +159,7 @@ describe("validatePath", () => {
     it("should allow paths to non-existent files (for writes)", () => {
       const result = validatePath("new-file.txt", baseDir);
       expect(result.valid).toBe(true);
-      expect(result.realPath).toBe(join(baseDir, "new-file.txt"));
+      expect(result.realPath).toBe(join(realpathSync(baseDir), "new-file.txt"));
     });
   });
 
@@ -186,7 +187,7 @@ describe("validatePath", () => {
     it("should allow baseDir itself (for listDir)", () => {
       const result = validatePath(".", baseDir);
       expect(result.valid).toBe(true);
-      expect(result.realPath).toBe(baseDir);
+      expect(result.realPath).toBe(realpathSync(baseDir));
     });
   });
 

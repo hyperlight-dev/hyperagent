@@ -158,11 +158,18 @@ build-musl: install
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
     export CC_x86_64_unknown_linux_musl=musl-gcc
     export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-L$musl_lib"
+    build_musl() {
+      local -a flags=(--platform --release --strip)
+      if npx napi build --help | grep -q -- --binary-only; then
+        flags+=(--binary-only)
+      fi
+      npx napi build "${flags[@]}" --target x86_64-unknown-linux-musl "$@"
+    }
     cd "{{hyperlight-link}}"
     rustup target add x86_64-unknown-linux-musl
-    npx napi build --platform --release --strip --binary-only --target x86_64-unknown-linux-musl
+    build_musl
     cd "{{analysis-guest-dir}}"
-    npx napi build --platform --release --strip --binary-only --target x86_64-unknown-linux-musl --manifest-path host/Cargo.toml
+    build_musl --manifest-path host/Cargo.toml
     node -e "require('fs').copyFileSync('host/hyperlight-analysis.linux-x64-musl.node', 'hyperlight-analysis.linux-x64-musl.node')"
     for addon in "{{hyperlight-link}}/js-host-api.linux-x64-musl.node" "{{analysis-guest-dir}}/hyperlight-analysis.linux-x64-musl.node"; do
       readelf -d "$addon" | grep -q 'Shared library: \[libc.so\]'

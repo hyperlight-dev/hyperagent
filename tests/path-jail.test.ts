@@ -1,7 +1,13 @@
 // ── tests/path-jail.test.ts — Tests for shared path-jail module ──────
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  realpathSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -157,6 +163,41 @@ describe("validatePath", () => {
     const result = validatePath("link-file.txt", baseDir);
     expect(result.valid).toBe(false);
     expect(result.error).toContain("symlinks");
+  });
+
+  it("should accept paths through trusted symlinked ancestors but reject a symlinked jail", () => {
+    const alias = join(baseDir, "alias");
+    const real = join(baseDir, "real");
+    mkdirSync(real);
+    const jail = join(real, "jail");
+    mkdirSync(jail);
+    const file = join(jail, "file.txt");
+    writeFileSync(file, "ok");
+    try {
+      symlinkSync(real, alias, "dir");
+    } catch (e: any) {
+      if (e.code === "EPERM") return;
+      throw e;
+    }
+
+    const aliasedJail = join(alias, "jail");
+    expect(validatePath("file.txt", aliasedJail)).toEqual({
+      valid: true,
+      realPath: realpathSync(file),
+    });
+    expect(validatePath(join(aliasedJail, "file.txt"), aliasedJail)).toEqual({
+      valid: true,
+      realPath: realpathSync(file),
+    });
+    expect(validatePath(file, aliasedJail)).toEqual({
+      valid: true,
+      realPath: realpathSync(file),
+    });
+    expect(validatePath(".", aliasedJail)).toEqual({
+      valid: true,
+      realPath: realpathSync(jail),
+    });
+    expect(validatePath("file.txt", alias).error).toContain("symlinks");
   });
 
   // ── Absolute paths ────────────────────────────────────────
