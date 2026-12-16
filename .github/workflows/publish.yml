@@ -100,7 +100,7 @@ jobs:
       - name: Native ABI and bundled runtime smoke test
         if: matrix.build != 'linux-musl'
         run: |
-          node dist/bin/hyperagent --version
+          node dist/lib/hyperagent-launcher.cjs --version
           node scripts/test-native-runtime.js --bundled
 
       - name: Run tests

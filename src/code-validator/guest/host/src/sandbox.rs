@@ -37,7 +37,8 @@ use napi::bindgen_prelude::*;
 use crate::ANALYSIS_RUNTIME;
 use crate::runtime::get_analysis_runtime;
 
-/// Heap size for the guest (16 MB).
+/// Heap allocation requested for the guest (16 MB).
+/// Hyperlight 0.20 has no separate heap limit; this is included in scratch.
 const GUEST_HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 /// Scratch size for the guest (16 MB).
