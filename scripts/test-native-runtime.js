@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -6,15 +7,27 @@ const bundled = process.argv.includes("--bundled");
 const { HostFunctionModule, SandboxBuilder } = require(
   bundled ? "../dist/lib/js-host-api/lib.cjs" : "../deps/js-host-api/lib.js",
 );
-const analysis = require(
+const analysisPath = require.resolve(
   bundled
     ? "../dist/lib/node_modules/hyperlight-analysis/index.js"
     : "../src/code-validator/guest/index.js",
 );
 
-assert.deepEqual(JSON.parse(await analysis.ping("native-smoke")), {
-  message: "pong: native-smoke",
-});
+// Each addon statically links Hyperlight; HVF permits only one VM per process.
+// Run the analysis guest in a child so the JS host owns the parent's VM.
+execFileSync(
+  process.execPath,
+  [
+    "-e",
+    `const assert = require("node:assert/strict");
+     const analysis = require(process.argv[1]);
+     analysis.ping("native-smoke").then((result) => {
+       assert.deepEqual(JSON.parse(result), { message: "pong: native-smoke" });
+     }).catch((error) => { console.error(error); process.exitCode = 1; });`,
+    analysisPath,
+  ],
+  { stdio: "inherit" },
+);
 const host = new HostFunctionModule("smoke");
 host.register("echo", (data) => data);
 const proto = await new SandboxBuilder()

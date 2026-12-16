@@ -149,12 +149,28 @@ build-musl: install
     #!/usr/bin/env bash
     set -euo pipefail
     rustup target add --toolchain 1.99.1 x86_64-unknown-linux-musl
+    # NAPI requests dynamic musl CRT, but Rust's musl target also requests
+    # libgcc_s. Use the GCC archive under that name so it is linked statically;
+    # the glibc host's libgcc_s.so.1 must not be pulled into these addons.
+    musl_lib=$(mktemp -d)
+    trap 'rm -rf "$musl_lib"' EXIT
+    ln -s "$(musl-gcc -print-file-name=libgcc.a)" "$musl_lib/libgcc_s.so.1"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+    export CC_x86_64_unknown_linux_musl=musl-gcc
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-L$musl_lib"
     cd "{{hyperlight-link}}"
     rustup target add x86_64-unknown-linux-musl
-    npx napi build --platform --release --strip --target x86_64-unknown-linux-musl
+    npx napi build --platform --release --strip --binary-only --target x86_64-unknown-linux-musl
     cd "{{analysis-guest-dir}}"
-    npx napi build --platform --release --strip --target x86_64-unknown-linux-musl --manifest-path host/Cargo.toml
+    npx napi build --platform --release --strip --binary-only --target x86_64-unknown-linux-musl --manifest-path host/Cargo.toml
     node -e "require('fs').copyFileSync('host/hyperlight-analysis.linux-x64-musl.node', 'hyperlight-analysis.linux-x64-musl.node')"
+    for addon in "{{hyperlight-link}}/js-host-api.linux-x64-musl.node" "{{analysis-guest-dir}}/hyperlight-analysis.linux-x64-musl.node"; do
+      readelf -d "$addon" | grep -q 'Shared library: \[libc.so\]'
+      if readelf -d "$addon" | grep -Eq 'libc\.so\.6|ld-linux|libgcc_s'; then
+        echo "Glibc or shared GCC runtime dependency in $addon" >&2
+        exit 1
+      fi
+    done
 
 # ── Development ──────────────────────────────────────────────────────
 
