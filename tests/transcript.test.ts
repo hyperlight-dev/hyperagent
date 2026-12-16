@@ -5,7 +5,7 @@
 //
 // ─────────────────────────────────────────────────────────────────────
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -161,6 +161,27 @@ describe("Transcript", () => {
     expect(t.active).toBe(false);
     expect(t.rawPath).toBe("");
     expect(t.cleanPath).toBe("");
+  });
+
+  test("separate sessions started in the same second use distinct files", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+    const first = new Transcript();
+    const second = new Transcript();
+    try {
+      const firstPath = first.start();
+      first.stopSync();
+      const secondPath = second.start();
+      expect(secondPath).not.toBe(firstPath);
+    } finally {
+      first.stopSync();
+      second.stopSync();
+      safeUnlink(first.rawPath);
+      safeUnlink(first.cleanPath);
+      safeUnlink(second.rawPath);
+      safeUnlink(second.cleanPath);
+      vi.useRealTimers();
+    }
   });
 
   test("start creates file in logs dir and activates", () => {

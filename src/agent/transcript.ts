@@ -16,6 +16,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 
 // ── ANSI Stripping ──────────────────────────────────────────────────
 
@@ -176,9 +177,11 @@ export class Transcript {
       pad(now.getHours()),
       pad(now.getMinutes()),
       pad(now.getSeconds()),
+      "-",
+      randomUUID().split("-")[0], // Unique suffix to prevent collisions
     ].join("");
 
-    this.logPath = path.join(LOGS_DIR, `hyperagent-${ts}.log`);
+    this.logPath = path.join(LOGS_DIR, `hyperagent-${ts}-${randomUUID()}.log`);
     this.startTime = now;
     this._active = true;
 

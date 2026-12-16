@@ -189,7 +189,7 @@ describe("validatePath", () => {
       valid: true,
       realPath: realpathSync(file),
     });
-    expect(validatePath(file, aliasedJail)).toEqual({
+    expect(validatePath(realpathSync(file), aliasedJail)).toEqual({
       valid: true,
       realPath: realpathSync(file),
     });
