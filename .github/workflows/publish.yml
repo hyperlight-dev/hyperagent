@@ -21,94 +21,96 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # Comma-separated package names, no spaces. Clear after configuring npm OIDC.
+  FIRST_TIME_PACKAGES: ${{ vars.FIRST_TIME_PACKAGES || '' }}
 
 jobs:
   # Build native addons on each platform and upload as artifacts.
   # These are combined in the publish-npm job to create a cross-platform package.
   #
-  # gnu and win32 builds run tests natively on their platform.
-  # musl is cross-compiled from the glibc runner (can't run tests on glibc host).
+  # Test the exact release addons that will be uploaded. Cross-built musl addons
+  # run their native smoke test in Alpine with KVM passthrough.
   build-native:
     name: Build (${{ matrix.build }})
     strategy:
       fail-fast: true
       matrix:
-        build: [linux-kvm, linux-musl, windows-whp]
         include:
           - build: linux-kvm
-            hypervisor: kvm
-            run_tests: true
+            arch: x64
+            triple: linux-x64-gnu
+            os: Linux
+            pool: hld-kvm-amd
           - build: linux-musl
-            hypervisor: kvm
-            run_tests: false  # musl .node can't run on glibc host
+            arch: x64
+            triple: linux-x64-musl
+            os: Linux
+            pool: hld-kvm-amd
           - build: windows-whp
-            hypervisor: whp
-            run_tests: true
-    runs-on: ${{ fromJson(
-      format('["self-hosted", "{0}", "X64", "1ES.Pool=hld-{1}-amd", "JobId={2}-{3}-{4}-{5}"]',
-        matrix.hypervisor == 'whp' && 'Windows' || 'Linux',
-        matrix.hypervisor == 'whp' && 'win2025' || 'kvm',
-        matrix.build,
-        github.run_id,
-        github.run_number,
-        github.run_attempt)) }}
+            arch: x64
+            triple: win32-x64-msvc
+            os: Windows
+            pool: hld-win2025-amd
+          - build: linux-arm64
+            arch: arm64
+            triple: linux-arm64-gnu
+            labels: '["self-hosted", "Linux", "arm64", "kvm"]'
+          - build: macos-arm64
+            arch: arm64
+            triple: darwin-arm64
+            labels: '["self-hosted", "macos", "arm64", "hvf"]'
+          - build: windows-arm64
+            arch: arm64
+            triple: win32-arm64-msvc
+            os: Windows
+            pool: hl-windows-arm
+    runs-on: ${{ fromJson(matrix.labels || format('["self-hosted", "{0}", "{1}", "1ES.Pool={2}", "JobId=publish-{3}-{4}-{5}"]', matrix.os, matrix.arch, matrix.pool, matrix.build, github.run_id, github.run_attempt)) }}
+    env:
+      REQUIRE_NATIVE_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: ./.github/actions/setup-native
         with:
-          node-version: "22"
+          arch: ${{ matrix.arch }}
 
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+      - name: Setup release build
+        run: just setup-release
 
-      - name: Setup debug build for tests
-        run: just setup
-
-      - name: Install musl tools and rebuild for musl target
+      - name: Install musl/container tools and rebuild for musl target
         if: matrix.build == 'linux-musl'
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
-          rustup target add x86_64-unknown-linux-musl
+          if ! command -v docker >/dev/null; then
+            sudo apt-get install -y docker.io
+          fi
+          sudo systemctl start docker
+          just build-musl
 
-          # Rebuild hyperlight-js NAPI addon targeting musl in release mode.
-          # deps/js-host-api is a symlink into the hyperlight-js release-tag checkout,
-          # which pins its own Rust toolchain via rust-toolchain.toml (currently 1.90).
-          # rustup honours that pin from the cwd, so the musl target must be added to
-          # THAT toolchain here — the top-level `rustup target add` only covered the
-          # default 1.89 toolchain, so the cross-compile failed with
-          # "error[E0463]: can't find crate for `core`".
-          cd "$GITHUB_WORKSPACE/deps/js-host-api"
-          rustup target add x86_64-unknown-linux-musl
-          npx napi build --platform --release --strip --target x86_64-unknown-linux-musl
-
-          # Rebuild hyperlight-analysis NAPI addon targeting musl in release mode.
-          cd "$GITHUB_WORKSPACE/src/code-validator/guest"
-          npx napi build --platform --release --strip --target x86_64-unknown-linux-musl --manifest-path host/Cargo.toml
-          node -e "require('fs').readdirSync('host').filter(f=>f.endsWith('.node')).forEach(f=>require('fs').copyFileSync('host/'+f,f))"
-
-          # This matrix leg must upload only musl artifacts; the setup step also
-          # creates host-platform glibc addons, which are supplied by linux-kvm.
-          rm -f "$GITHUB_WORKSPACE/deps/js-host-api/"*.linux-x64-gnu.node
-          rm -f "$GITHUB_WORKSPACE/src/code-validator/guest/host/"*.linux-x64-gnu.node
-          rm -f "$GITHUB_WORKSPACE/src/code-validator/guest/"*.linux-x64-gnu.node
-
-          # Verify musl .node files were actually produced
-          ls -la "$GITHUB_WORKSPACE/deps/js-host-api/"*.linux-x64-musl.node
-          ls -la "$GITHUB_WORKSPACE/src/code-validator/guest/"*linux-x64-musl* || ls -la "$GITHUB_WORKSPACE/src/code-validator/guest/host/"*linux-x64-musl*
+      - name: Native ABI smoke test on musl with KVM
+        if: matrix.build == 'linux-musl'
+        run: sudo docker run --rm --device=/dev/kvm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$GITHUB_WORKSPACE" node:22-alpine node scripts/test-native-runtime.js
 
       - name: Build release binary
-        if: matrix.run_tests
+        if: matrix.build != 'linux-musl'
         run: node scripts/build-binary.js --release
         env:
           VERSION: ${{ github.event.release.tag_name || inputs.version }}
 
-      - name: Run tests
-        if: matrix.run_tests
-        run: just test
+      - name: Native ABI and bundled runtime smoke test
+        if: matrix.build != 'linux-musl'
+        run: |
+          node dist/lib/hyperagent-launcher.cjs --version
+          node scripts/test-native-runtime.js --bundled
 
-      - name: Rebuild native addons for release packaging
-        if: matrix.run_tests
-        run: just build-release
+      - name: Run tests
+        if: matrix.build != 'linux-musl'
+        run: npm test
+
+      - name: Rust runtime tests
+        if: matrix.build != 'linux-musl'
+        working-directory: src/code-validator/guest
+        run: cargo test --workspace --release -- --test-threads=1
 
       # Upload the native .node addons so the publish job can combine them
       - name: Upload native addons
@@ -116,9 +118,8 @@ jobs:
         with:
           name: native-addons-${{ matrix.build }}
           path: |
-            deps/js-host-api/js-host-api.*.node
-            src/code-validator/guest/host/hyperlight-analysis.*.node
-            src/code-validator/guest/hyperlight-analysis.*.node
+            deps/js-host-api/js-host-api.${{ matrix.triple }}.node
+            src/code-validator/guest/host/hyperlight-analysis.${{ matrix.triple }}.node
           if-no-files-found: error
           retention-days: 1
 
@@ -131,7 +132,14 @@ jobs:
     needs: [build-native]
     permissions:
       contents: read
-    runs-on: [self-hosted, Linux, X64, "1ES.Pool=hld-kvm-amd","JobId=hyperagent-pack-npm-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}"]
+    runs-on:
+      [
+        self-hosted,
+        Linux,
+        X64,
+        "1ES.Pool=hld-kvm-amd",
+        "JobId=hyperagent-pack-npm-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}",
+      ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -155,6 +163,8 @@ jobs:
 
       - name: Build binary (with all platform addons present)
         run: VERSION="${{ github.event.release.tag_name || inputs.version }}" node scripts/build-binary.js --release
+        env:
+          REQUIRE_ALL_NATIVE_PLATFORMS: "1"
 
       - name: Set version from release tag
         if: github.event_name == 'release'
@@ -212,7 +222,17 @@ jobs:
         with:
           name: npm-tarball
 
-      # OIDC trusted publishing for release events; NPM_TOKEN fallback for workflow_dispatch
+      - name: Validate bootstrap or manual publishing token
+        if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', env.FIRST_TIME_PACKAGES), ',@hyperlight-dev/hyperagent,')
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN is required for manual or first-time publishing."
+            exit 1
+          fi
+
+      # Established release packages use OIDC; bootstrap is explicitly allowlisted.
       - name: Set publish flags
         id: publish-flags
         run: |
@@ -223,9 +243,9 @@ jobs:
           fi
 
       - name: Publish to npmjs.org
-        run: npm publish *.tgz --access public ${{ steps.publish-flags.outputs.provenance }}
+        run: npm publish *.tgz --access public --ignore-scripts ${{ steps.publish-flags.outputs.provenance }}
         env:
-          NODE_AUTH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.NPM_TOKEN || '' }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name == 'workflow_dispatch' || contains(format(',{0},', env.FIRST_TIME_PACKAGES), ',@hyperlight-dev/hyperagent,')) && secrets.NPM_TOKEN || '' }}
 
   # Post-publish smoke test: install the *just-published* tarball from the npm
   # registry into a clean container and verify the bundled launcher resolves

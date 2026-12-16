@@ -17,7 +17,15 @@ limitations under the License.
 //! Libc overrides required by the analysis guest.
 //!
 //! picolibc (via hyperlight-guest-bin) provides putchar/fflush/localtime_r, so we
-//! only override the time functions — via `-wrap=clock_gettime`/`-wrap=gettimeofday`
+//! override the time functions — via `-wrap=clock_gettime`/`-wrap=gettimeofday`
 //! link flags (see build.rs) — to return a deterministic fixed timestamp.
 
 mod clock;
+#[cfg(target_arch = "aarch64")]
+mod string;
+
+// QuickJS permits zero when the allocator cannot report usable allocation sizes.
+#[unsafe(no_mangle)]
+extern "C" fn malloc_usable_size(_ptr: *mut core::ffi::c_void) -> usize {
+    0
+}

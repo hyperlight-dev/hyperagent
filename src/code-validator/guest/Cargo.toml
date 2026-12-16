@@ -18,11 +18,11 @@ repository = "https://github.com/anthropics/hyperagent"
 
 [workspace.dependencies]
 # Hyperlight core crates — published on crates.io, pinned to the version that
-# hyperlight-js 0.4.x builds against. Update these crates together.
-hyperlight-common = { version = "0.17.0", default-features = false }
-hyperlight-guest-bin = { version = "0.17.0" }
-hyperlight-guest = { version = "0.17.0" }
-hyperlight-host = { version = "0.17.0", default-features = false, features = ["executable_heap", "kvm", "mshv3"] }
+# hyperlight-js 0.7.x builds against. Update these crates together.
+hyperlight-common = { version = "0.20.0", default-features = false }
+hyperlight-guest-bin = { version = "0.20.0" }
+hyperlight-guest = { version = "0.20.0" }
+hyperlight-host = { version = "0.20.0", default-features = false, features = ["kvm", "mshv3", "hvf"] }
 
 [profile.dev]
 panic = "abort"

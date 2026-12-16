@@ -31,16 +31,15 @@ limitations under the License.
 //! Uses an explicit Tokio runtime (from `runtime.rs`) instead of napi-rs's
 //! implicit runtime to avoid conflicts with other native addons.
 
-use hyperlight_host::sandbox::SandboxConfiguration;
-use hyperlight_host::sandbox::uninitialized::GuestBinary;
-use hyperlight_host::{MultiUseSandbox, UninitializedSandbox};
+use hyperlight_host::{QueueConfig, Sandbox, SandboxBuilder};
 use napi::bindgen_prelude::*;
 
 use crate::ANALYSIS_RUNTIME;
 use crate::runtime::get_analysis_runtime;
 
-/// Heap size for the guest (16 MB).
-const GUEST_HEAP_SIZE: u64 = 16 * 1024 * 1024;
+/// Heap allocation requested for the guest (16 MB).
+/// Hyperlight 0.20 has no separate heap limit; this is included in scratch.
+const GUEST_HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 /// Scratch size for the guest (16 MB).
 /// QuickJS needs scratch space for the stack and runtime initialization.
@@ -108,30 +107,28 @@ pub async fn call_guest_function_2(
 }
 
 /// Synchronous implementation of guest function call.
+fn create_sandbox() -> Result<Sandbox> {
+    SandboxBuilder::from_bytes(ANALYSIS_RUNTIME.to_vec())
+        .scratch_size(GUEST_HEAP_SIZE + GUEST_SCRATCH_SIZE)
+        .host_to_guest_queue(QueueConfig {
+            buffer_size: GUEST_INPUT_SIZE,
+            ..QueueConfig::DEFAULT_HOST_TO_GUEST
+        })
+        .guest_to_host_queue(QueueConfig {
+            buffer_size: GUEST_OUTPUT_SIZE,
+            ..QueueConfig::DEFAULT_GUEST_TO_HOST
+        })
+        .build()
+        .map_err(|e| {
+            Error::new(
+                Status::GenericFailure,
+                format!("Sandbox creation failed: {e}"),
+            )
+        })
+}
+
 fn call_guest_function_sync(function_name: &str, input: String) -> Result<String> {
-    // Configure the sandbox with resource limits
-    let mut config = SandboxConfiguration::default();
-    config.set_heap_size(GUEST_HEAP_SIZE);
-    config.set_scratch_size(GUEST_SCRATCH_SIZE);
-    config.set_input_data_size(GUEST_INPUT_SIZE);
-    config.set_output_data_size(GUEST_OUTPUT_SIZE);
-
-    // Create the guest binary from embedded bytes
-    let guest_binary = GuestBinary::Buffer(ANALYSIS_RUNTIME.to_vec());
-
-    // Create uninitialized sandbox
-    let uninitialized = UninitializedSandbox::new(guest_binary, Some(config)).map_err(|e| {
-        Error::new(
-            Status::GenericFailure,
-            format!("Sandbox creation failed: {e}"),
-        )
-    })?;
-
-    // Initialize the sandbox (calls hyperlight_main)
-    let mut sandbox: MultiUseSandbox = uninitialized
-        .evolve()
-        .map_err(|e| Error::new(Status::GenericFailure, format!("Sandbox init failed: {e}")))?;
-
+    let mut sandbox = create_sandbox()?;
     // Call the guest function
     let result: String = sandbox
         .call(function_name, (input,))
@@ -146,24 +143,7 @@ fn call_guest_function_2_sync(
     input1: String,
     input2: String,
 ) -> Result<String> {
-    let mut config = SandboxConfiguration::default();
-    config.set_heap_size(GUEST_HEAP_SIZE);
-    config.set_scratch_size(GUEST_SCRATCH_SIZE);
-    config.set_input_data_size(GUEST_INPUT_SIZE);
-    config.set_output_data_size(GUEST_OUTPUT_SIZE);
-
-    let guest_binary = GuestBinary::Buffer(ANALYSIS_RUNTIME.to_vec());
-
-    let uninitialized = UninitializedSandbox::new(guest_binary, Some(config)).map_err(|e| {
-        Error::new(
-            Status::GenericFailure,
-            format!("Sandbox creation failed: {e}"),
-        )
-    })?;
-
-    let mut sandbox: MultiUseSandbox = uninitialized
-        .evolve()
-        .map_err(|e| Error::new(Status::GenericFailure, format!("Sandbox init failed: {e}")))?;
+    let mut sandbox = create_sandbox()?;
 
     let result: String = sandbox
         .call(function_name, (input1, input2))
@@ -194,10 +174,18 @@ pub fn check_hyperlight_availability() -> Result<String> {
         Ok("whp".to_string())
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        Ok("hvf".to_string())
+    }
+
+    #[cfg(not(any(
+        target_os = "windows",
+        all(target_os = "macos", target_arch = "aarch64")
+    )))]
     Err(Error::new(
         Status::GenericFailure,
-        "No hypervisor backend available. Ensure KVM, MSHV, or WHP is enabled.",
+        "No hypervisor backend available. Ensure KVM, MSHV, WHP, or macOS HVF is enabled.",
     ))
 }
 

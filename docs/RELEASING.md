@@ -49,13 +49,18 @@ git push origin v0.1.1
 
 The [publish workflow](../.github/workflows/publish.yml) automatically:
 
-1. Builds native addons on Linux (KVM, glibc + musl) and Windows (WHP) self-hosted runners; runs tests on the KVM and WHP builds (musl is cross-compiled so it can't execute on the glibc host).
+1. Builds **release** native addons for Linux x64 glibc/musl and ARM64 glibc (KVM), Windows x64/ARM64 (WHP), and macOS ARM64 (HVF). Native tests run on the release artifacts, without a debug rebuild. Cross-built musl addons run a native smoke test in Alpine with KVM passthrough.
 2. Packs a single cross-platform npm tarball on a self-hosted runner (needs the hyperlight toolchain), then publishes it from a **github-hosted** runner with [npm provenance](https://docs.npmjs.com/generating-provenance-statements) via OIDC trusted publishing. npm's sigstore backend rejects provenance from self-hosted runners (`E422 Unsupported GitHub Actions runner environment`), which is why the pack and publish steps are split.
 3. Publishes a Docker image to GitHub Container Registry (`ghcr.io/hyperlight-dev/hyperagent`).
 
+The npm package remains a **single cross-platform tarball**:
+`@hyperlight-dev/hyperagent`. ARM64/macOS support does not introduce separate npm
+package names. Packing fails if either native addon is missing for any of the six
+supported platform triples. Docker publishing remains Linux x64.
+
 #### npm Trusted Publishing
 
-Release-triggered publishes use **OIDC trusted publishing** instead of an `NPM_TOKEN` secret:
+Established release-triggered publishes use **OIDC trusted publishing** instead of an `NPM_TOKEN` secret:
 
 - The workflow requests an OIDC `id-token` from GitHub Actions and exchanges it with npmjs.org
 - npm attaches a **provenance attestation** (`--provenance`) linking the published package to its source commit and build
@@ -68,6 +73,26 @@ Release-triggered publishes use **OIDC trusted publishing** instead of an `NPM_T
    - **Organization**: `hyperlight-dev`
    - **Repository**: `hyperagent`
    - **Workflow**: `publish.yml`
+
+#### First publish of a new package
+
+npm cannot configure a trusted publisher until a package exists. Like
+hyperlight-js, the workflow has an explicit `FIRST_TIME_PACKAGES` allowlist:
+
+1. Set the repository Actions **variable** `FIRST_TIME_PACKAGES` to the exact
+   package name, currently `@hyperlight-dev/hyperagent`. Multiple names must be
+   comma-separated, with no spaces.
+2. Set the repository **secret** `NPM_TOKEN` to a token permitted to create/publish
+   the package. The workflow fails explicitly if token publishing is selected and
+   the token is missing.
+3. Publish the release. Only an allowlisted package uses the token; ordinary
+   release publishing still uses OIDC. Release provenance remains enabled.
+4. Configure the trusted publisher on npm, then **clear the variable**. Remove the
+   bootstrap token if it is not needed for manual releases.
+
+Adding native platforms to this existing package does not require the bootstrap
+allowlist. Its default is empty; merely having an `NPM_TOKEN` secret does not opt a
+release into token authentication.
 
 ## Manual Release (workflow_dispatch)
 

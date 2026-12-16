@@ -149,7 +149,12 @@ try {
       "import.meta.resolve": "__bundled_import_meta_resolve",
       __HYPERAGENT_VERSION__: JSON.stringify(version),
     },
-    external: ["@hyperlight-dev/js-host-api", "hyperlight-analysis", "fsevents"],
+    external: [
+      "@hyperlight-dev/js-host-api",
+      "hyperlight-analysis",
+      "fsevents",
+      "zod",
+    ],
     ...(isRelease ? { minify: true, treeShaking: true } : {}),
     ...(!isRelease ? { keepNames: true, sourcemap: "inline" } : {}),
   });
@@ -165,7 +170,10 @@ console.log("📋 Copying native addons...");
 const tripleMap = {
   "linux-x64-gnu": "linux-x64-gnu",
   "linux-x64-musl": "linux-x64-musl",
+  "linux-arm64-gnu": "linux-arm64-gnu",
   "win32-x64": "win32-x64-msvc",
+  "win32-arm64": "win32-arm64-msvc",
+  "darwin-arm64": "darwin-arm64",
 };
 
 // Detect musl vs glibc on Linux (same logic as napi-rs generated index.js)
@@ -190,7 +198,9 @@ const platformKey =
 const napiTriple = tripleMap[platformKey];
 if (!napiTriple) {
   console.error(`❌ Unsupported platform: ${platformKey}`);
-  console.error("   Supported: linux-x64 (glibc/musl), win32-x64");
+  console.error(
+    "   Supported: linux-x64 (glibc/musl), linux-arm64 (glibc), win32-x64/arm64, darwin-arm64",
+  );
   process.exit(1);
 }
 console.log(`  Platform: ${platformKey} → ${napiTriple}`);
@@ -217,7 +227,23 @@ if (!existsSync(analysisNode)) {
   process.exit(1);
 }
 
-const ALL_TRIPLES = ["linux-x64-gnu", "linux-x64-musl", "win32-x64-msvc"];
+const ALL_TRIPLES = Object.values(tripleMap);
+if (process.env.REQUIRE_ALL_NATIVE_PLATFORMS === "1") {
+  for (const triple of ALL_TRIPLES) {
+    for (const path of [
+      join(ROOT, `deps/js-host-api/js-host-api.${triple}.node`),
+      join(
+        ROOT,
+        `src/code-validator/guest/host/hyperlight-analysis.${triple}.node`,
+      ),
+    ]) {
+      if (!existsSync(path)) {
+        console.error(`Missing required release addon: ${path}`);
+        process.exit(1);
+      }
+    }
+  }
+}
 
 // Create a proper node_modules package structure for hyperlight-analysis
 // so both require() and import() can resolve it in the bundled binary.
@@ -303,6 +329,12 @@ function copyDirRecursive(src, dst) {
     }
   }
 }
+
+// Preserve Zod's module initialisation order across the SDK's ESM/CJS imports.
+copyDirRecursive(
+  join(ROOT, "node_modules", "zod"),
+  join(LIB_DIR, "node_modules", "zod"),
+);
 
 if (existsSync(builtinSrc)) {
   copyDirRecursive(builtinSrc, builtinDst);
@@ -424,35 +456,7 @@ Module._load = function(request, parent, isMain) {
     return originalLoad.call(this, join(LIB_DIR, 'js-host-api', 'lib.cjs'), parent, isMain);
   }
   if (request === 'hyperlight-analysis') {
-    // Load the correct platform-specific .node directly, with musl detection.
-    // The index.js loader doesn't distinguish musl vs glibc, so we handle it here.
-    const fs = require('fs');
-    const hyperlightDir = join(LIB_DIR, 'node_modules', 'hyperlight-analysis');
-    const platformArch = process.platform + '-' + process.arch;
-    const candidates = [];
-    if (platformArch === 'linux-x64') {
-      // Detect musl vs glibc — try musl first on musl systems, then glibc
-      let isMusl = false;
-      try {
-        const r = require('child_process').spawnSync('ldd', ['--version'],
-          { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
-        isMusl = ((r.stdout || '') + (r.stderr || '')).includes('musl');
-      } catch {}
-      if (isMusl) {
-        candidates.push(join(hyperlightDir, 'hyperlight-analysis.linux-x64-musl.node'));
-      }
-      candidates.push(join(hyperlightDir, 'hyperlight-analysis.linux-x64-gnu.node'));
-    } else if (platformArch === 'win32-x64') {
-      candidates.push(join(hyperlightDir, 'hyperlight-analysis.win32-x64-msvc.node'));
-    }
-    // Fall back to index.js loader
-    candidates.push(join(hyperlightDir, 'index.js'));
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        return originalLoad.call(this, candidate, parent, isMain);
-      }
-    }
-    return originalLoad.apply(this, arguments);
+    return originalLoad.call(this, join(LIB_DIR, 'node_modules', 'hyperlight-analysis', 'index.js'), parent, isMain);
   }
   return originalLoad.apply(this, arguments);
 };

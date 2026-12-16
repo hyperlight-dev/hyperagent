@@ -264,12 +264,17 @@ Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) before 
 
 ### Prerequisites
 
-- Linux with KVM, Azure Linux with MSHV, Windows with WHP, or WSL2 with KVM
+- Linux with KVM (x64/ARM64), Azure Linux with MSHV (x64), Windows with WHP (x64/ARM64), WSL2 with KVM, or Apple Silicon macOS with Hypervisor.framework
 - GitHub account with Copilot access
 - GitHub CLI for authentication, or a `GITHUB_TOKEN`
 - Docker for the container option
 - Node.js 22+ for npm/source installs
-- Rust toolchain and `just` for source development
+- Rust toolchains and `just` for source development (`just setup` installs the pinned host and guest toolchains)
+
+Native packages include Linux x64 glibc/musl, Linux ARM64 glibc, Windows x64/ARM64, and macOS ARM64 addons. Intel macOS and Linux ARM64 musl are not included. The Docker image remains Linux x64.
+
+On macOS, the Node executable must be signed with the Hypervisor entitlement.
+See [macOS setup](docs/DEVELOPMENT.md#macos-apple-silicon) before building or running.
 
 ### GitHub Authentication
 

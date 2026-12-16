@@ -6,7 +6,7 @@ For contribution guidelines (issues, PRs, DCO), see [CONTRIBUTING.md](../CONTRIB
 
 ## Prerequisites
 
-- **Linux with KVM**, **Azure Linux with MSHV**, or **Windows 11 with WHP**
+- **Linux with KVM** (x64/ARM64), **Azure Linux with MSHV** (x64), **Windows with WHP** (x64/ARM64), or **Apple Silicon macOS with Hypervisor.framework**
 - **Node.js 22+**
 - **Rust toolchain** (for building native components)
 - **just** command runner (`cargo install just`)
@@ -24,6 +24,41 @@ just setup
 # Verify setup
 just test
 ```
+
+Host crates use Rust 1.99.1; both Hyperlight guests use Rust 1.90 and
+`cargo-hyperlight` 0.1.15. `just ensure-tools` installs these pinned toolchains.
+Guest architecture follows the host target (`x86_64` or `aarch64`), including
+cross-built host addons.
+
+### macOS (Apple Silicon)
+
+Install Xcode command-line tools first. Use native ARM64 Node, not an x64
+installation under Rosetta. Hypervisor.framework requires the
+`com.apple.security.hypervisor` entitlement on the **host process** (Node).
+
+From the repository root:
+
+```bash
+just ensure-tools
+bash scripts/setup-macos.sh
+export PATH="$PWD/deps/macos-bin:$PATH"
+just setup
+node scripts/test-native-runtime.js
+```
+
+The setup script signs a private Node copy, leaving your shared Node installation
+untouched. It also exposes Rust's `llvm-ar`: Apple's `ar` cannot archive the ELF
+guest objects. Keep that PATH when starting HyperAgent. Cargo's macOS runner signs
+analysis host test executables before execution. CI performs the same setup.
+For an npm install, sign a private Node copy with the entitlement in
+[`scripts/macos-entitlements.plist`](../scripts/macos-entitlements.plist), and put
+that copy first on PATH.
+
+### Windows ARM64
+
+Use native ARM64 Node and the Visual Studio ARM64 LLVM tools. Set
+`LIBCLANG_PATH` to `%VSINSTALLDIR%\VC\Tools\Llvm\ARM64\bin` (it must contain
+`libclang.dll`) and add it to PATH. CI checks this explicitly.
 
 ## Running from Source
 
@@ -165,10 +200,35 @@ just test-all
 
 ### CI Platforms
 
-Tests run on multiple hypervisors:
-- Linux with KVM
-- Azure Linux with MSHV
-- Windows 11 with WHP (Hyper-V)
+PR validation builds **debug and release native addons** and runs JavaScript and
+Rust tests on:
+
+| Platform | Architecture | Backend |
+|----------|--------------|---------|
+| Linux | x64, ARM64 | KVM |
+| Azure Linux | x64 | MSHV |
+| Windows | x64, ARM64 | WHP |
+| macOS | ARM64 | Hypervisor.framework (HVF) |
+
+Each leg must pass a native smoke test: analysis guest ping, binary host callbacks,
+native compression, TextEncoder, and snapshot/restore. `REQUIRE_NATIVE_TESTS=1`
+makes analysis tests fail rather than skip if the backend cannot initialise.
+Release jobs run `npm test` directly after `just setup-release`; `just test`
+would rebuild debug addons and invalidate release coverage.
+
+Linux x64 musl gets a separate release cross-build and native smoke test inside
+Alpine with `/dev/kvm` passed through. The native runner labels follow the upstream
+Hyperlight JS pools; ARM64 Linux/macOS require the corresponding self-hosted
+`arm64,kvm` / `arm64,hvf` runners. Merely probing virtualization is not runtime
+coverage. Intel macOS, Linux ARM64 musl, and ARM64 MSHV are not in this matrix.
+
+To check a local release without replacing its native addons:
+
+```bash
+just setup-release
+node scripts/test-native-runtime.js
+npm test
+```
 
 ## Code Style
 
@@ -207,6 +267,11 @@ node scripts/build-binary.js --release
 
 # Output: dist/bin/hyperagent
 ```
+
+The standalone distribution preserves Zod as a local dependency under
+`dist/lib/node_modules`: flattening its mixed ESM/CJS initialisation with the SDK
+can otherwise produce a launcher that bundles successfully but crashes at startup.
+CI checks both launcher startup and native execution from the bundled paths.
 
 ## Docker
 

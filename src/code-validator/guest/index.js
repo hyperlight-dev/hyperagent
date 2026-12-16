@@ -4,6 +4,7 @@
 
 const { existsSync } = require("node:fs");
 const { join } = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 let nativeBinding = null;
 let loadError = null;
@@ -11,14 +12,39 @@ let loadError = null;
 // Platform detection - napi-rs uses specific triple naming
 const platform = process.platform;
 const arch = process.arch;
+const isMusl =
+  platform === "linux" &&
+  (() => {
+    const result = spawnSync("ldd", ["--version"], { encoding: "utf8" });
+    if (result.error) {
+      const loaders = [
+        "/lib/ld-musl-x86_64.so.1",
+        "/lib/ld-musl-aarch64.so.1",
+        "/lib/libc.musl-x86_64.so.1",
+        "/lib/libc.musl-aarch64.so.1",
+      ];
+      if (loaders.some((path) => existsSync(path))) return true;
+      if (typeof process.report?.getReport === "function") {
+        try {
+          const header = process.report.getReport().header;
+          if (header) return header.glibcVersionRuntime === undefined;
+        } catch {
+          // Unknown libc: continue to the generic binding fallback.
+        }
+      }
+      return false;
+    }
+    return `${result.stdout}${result.stderr}`.includes("musl");
+  })();
 
 // Map to napi-rs triple names
 const tripleMap = {
-  "linux-x64": "linux-x64-gnu",
+  "linux-x64": `linux-x64-${isMusl ? "musl" : "gnu"}`,
   "linux-arm64": "linux-arm64-gnu",
   "darwin-x64": "darwin-x64",
   "darwin-arm64": "darwin-arm64",
   "win32-x64": "win32-x64-msvc",
+  "win32-arm64": "win32-arm64-msvc",
 };
 
 const platformArch = `${platform}-${arch}`;

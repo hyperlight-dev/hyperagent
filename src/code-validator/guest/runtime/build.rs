@@ -52,6 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=include/stdio.h");
     println!("cargo:rerun-if-changed=include/time.h");
     println!("cargo:rerun-if-changed=include/unistd.h");
+    println!("cargo:rerun-if-changed=include/math.h");
 
     // Write the generated bindings to an output file.
     let out_path = PathBuf::from(env::var("OUT_DIR")?).join("libc.rs");

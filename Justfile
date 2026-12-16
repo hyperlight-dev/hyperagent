@@ -21,12 +21,12 @@ export CMAKE_GENERATOR := if os() == "windows" { "Ninja" } else { "" }
 
 # hyperlight-js RELEASE TAG to build the js-host-api NAPI addon from. Must match
 # the hyperlight-js-runtime crate version in src/sandbox/runtime/Cargo.toml so the
-# embedded custom runtime and host addon stay compatible. We build the addon from
+# custom runtime and host addon stay compatible. We build the addon from
 # source (not the published npm package) because the published addon bakes in the
 # DEFAULT runtime at compile time — it can't carry our native modules. A pinned
 # release tag of the official repo is not a fork/branch. Bump together with the
 # hyperlight-js-runtime crate version.
-hyperlight-js-tag := "v0.4.0"
+hyperlight-js-tag := "v0.7.0"
 
 # Local checkout of the hyperlight-js source, cloned at hyperlight-js-tag.
 hyperlight-src    := justfile_dir() / "deps" / "hyperlight-js-src"
@@ -41,17 +41,16 @@ analysis-guest-dir := justfile_dir() / "src" / "code-validator" / "guest"
 runtime-dir := justfile_dir() / "src" / "sandbox" / "runtime"
 
 # HYPERLIGHT_CFLAGS for building guests that link rquickjs/QuickJS.
-# The hyperlight target has no libc, so QuickJS needs the stub headers from
-# hyperlight-js-runtime's include/ dir, -D__wasi__=1 to disable pthreads, and
-# -D_POSIX_MONOTONIC_CLOCK for clock_gettime. The published crate does NOT ship
-# include/, so we take the headers from the release-tag checkout (created by
-# ensure-hyperlight-src). Mirrors hyperlight-js's own HYPERLIGHT_CFLAGS.
+# QuickJS needs the runtime's stub headers, -D__wasi__=1 to disable pthreads,
+# and -D_POSIX_MONOTONIC_CLOCK for clock_gettime. Standalone guest builds use
+# headers from the release-tag checkout. Addon builds select the runtime
+# dependency's headers themselves.
 export HYPERLIGHT_CFLAGS := "-I" + (hyperlight-src / "src" / "hyperlight-js-runtime" / "include") + " -D__wasi__=1 -D_POSIX_MONOTONIC_CLOCK"
 
-# Custom runtime binary path — exported so hyperlight-js build.rs embeds it.
+# Custom runtime manifest — hyperlight-js build.rs builds and embeds this guest.
 # This ensures ALL builds (setup, build, npm install) use the native module runtime.
 # Without this, the default runtime (no ha:ziplib) would be embedded.
-export HYPERLIGHT_JS_RUNTIME_PATH := runtime-dir / "target" / "x86_64-hyperlight-none" / "release" / "hyperagent-runtime"
+export HYPERLIGHT_JS_RUNTIME_MANIFEST_PATH := runtime-dir / "Cargo.toml"
 
 # Check out the hyperlight-js source at the pinned release tag (idempotent).
 # Provides BOTH the js-host-api NAPI source and the QuickJS stub headers
@@ -62,37 +61,42 @@ ensure-hyperlight-src:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(git -C "{{hyperlight-src}}" describe --tags --exact-match 2>/dev/null || true)" != "{{hyperlight-js-tag}}" ]; then
-      rm -rf "{{hyperlight-src}}"
-      git clone --depth 1 --branch "{{hyperlight-js-tag}}" https://github.com/hyperlight-dev/hyperlight-js "{{hyperlight-src}}"
+      if [ -e "{{hyperlight-src}}/.git" ]; then
+        if [ -n "$(git -C "{{hyperlight-src}}" status --porcelain)" ]; then
+          echo "Cannot update {{hyperlight-src}}: preserve its local changes first." >&2
+          exit 1
+        fi
+        git -C "{{hyperlight-src}}" fetch --depth 1 origin tag "{{hyperlight-js-tag}}"
+        git -C "{{hyperlight-src}}" switch --detach "{{hyperlight-js-tag}}"
+      else
+        git clone --depth 1 --branch "{{hyperlight-js-tag}}" https://github.com/hyperlight-dev/hyperlight-js "{{hyperlight-src}}"
+      fi
     fi
 
 # Check out the hyperlight-js source at the pinned release tag (Windows variant).
 [private]
 [windows]
 ensure-hyperlight-src:
-    $src = "{{hyperlight-src}}"; $tag = "{{hyperlight-js-tag}}"; if ((git -C $src describe --tags --exact-match 2>$null) -ne $tag) { if (Test-Path $src) { Remove-Item -Recurse -Force $src }; git clone --depth 1 --branch $tag https://github.com/hyperlight-dev/hyperlight-js $src }
+    $src = "{{hyperlight-src}}"; $tag = "{{hyperlight-js-tag}}"; if ((git -C $src describe --tags --exact-match 2>$null) -ne $tag) { if (Test-Path (Join-Path $src ".git")) { if (git -C $src status --porcelain) { throw "Cannot update ${src}: preserve its local changes first." }; git -C $src fetch --depth 1 origin tag $tag; if ($LASTEXITCODE -ne 0) { throw "Failed to fetch $tag" }; git -C $src switch --detach $tag; if ($LASTEXITCODE -ne 0) { throw "Failed to switch to $tag" } } else { git clone --depth 1 --branch $tag https://github.com/hyperlight-dev/hyperlight-js $src; if ($LASTEXITCODE -ne 0) { throw "Failed to clone hyperlight-js" } } }
 
 # Install required Rust toolchains and cargo subcommands.
 # Cross-platform (Linux/macOS/Windows) — no bash required.
 [private]
 ensure-tools:
-    cargo install cargo-hyperlight --locked --version 0.1.12
-    rustup toolchain install 1.89 --no-self-update
-    rustup toolchain install nightly --no-self-update
+    cargo install cargo-hyperlight --locked --version 0.1.15
+    rustup toolchain install 1.90 --component clippy --component rustfmt --component llvm-tools --component rust-src --no-self-update
+    rustup toolchain install 1.99.1 --component clippy --component rustfmt --no-self-update
 
 # Build the native hyperlight-js NAPI addon from a pinned RELEASE TAG.
-# 1. Builds our custom runtime (native modules) from the published crate.
-# 2. The release-tag checkout is ensured via build-runtime-release → ensure-hyperlight-src.
-# 3. Builds the NAPI addon; hyperlight-js build.rs embeds our custom runtime.
-# 4. Symlinks deps/js-host-api → checkout/src/js-host-api for the npm file: dep.
+# 1. Ensures the pinned release-tag checkout.
+# 2. Builds the NAPI addon; hyperlight-js builds and embeds our custom runtime.
+# 3. Symlinks deps/js-host-api → checkout/src/js-host-api for the npm file: dep.
 [private]
 [unix]
-build-hyperlight target="debug": (build-runtime-release)
+build-hyperlight target="debug": ensure-hyperlight-src
     #!/usr/bin/env bash
     set -euo pipefail
-    # Clean stale hyperlight-js builds so build.rs re-embeds our custom runtime.
-    cd "{{hyperlight-src}}/src/hyperlight-js" && cargo clean -p hyperlight-js 2>/dev/null || true
-    # Build the NAPI addon (hyperlight-js build.rs reads HYPERLIGHT_JS_RUNTIME_PATH).
+    # Build the NAPI addon and its custom guest from the exported manifest.
     cd "{{hyperlight-src}}" && just build {{ if target == "debug" { "" } else { target } }}
     if [ "{{target}}" = "release" ]; then
       cd "{{hyperlight-src}}/src/js-host-api" && npx napi build --platform --release --strip
@@ -106,8 +110,8 @@ build-hyperlight target="debug": (build-runtime-release)
 # All statements on one line because just runs each line as a separate pwsh -Command.
 [private]
 [windows]
-build-hyperlight target="debug": (build-runtime-release)
-  $src = "{{hyperlight-src}}"; Push-Location (Join-Path $src "src" "hyperlight-js"); cargo clean -p hyperlight-js 2>$null; Pop-Location; Push-Location $src; just build {{ if target == "debug" { "" } else { target } }}; Pop-Location; if ("{{target}}" -eq "release") { Push-Location (Join-Path $src "src" "js-host-api"); npx napi build --platform --release --strip; Pop-Location }; $linkPath = [IO.Path]::GetFullPath("{{hyperlight-link}}"); $targetPath = Join-Path $src "src" "js-host-api"; New-Item -ItemType Directory -Path (Split-Path $linkPath) -Force | Out-Null; if (Test-Path $linkPath) { cmd /c rmdir /q $linkPath 2>$null }; cmd /c mklink /J $linkPath $targetPath; Write-Output "🔗 deps/js-host-api -> $targetPath ({{hyperlight-js-tag}})"
+build-hyperlight target="debug": ensure-hyperlight-src
+  $ErrorActionPreference = "Stop"; $src = "{{hyperlight-src}}"; Push-Location $src; try { just build {{ if target == "debug" { "" } else { target } }}; if ($LASTEXITCODE -ne 0) { throw "hyperlight-js build failed" } } finally { Pop-Location }; if ("{{target}}" -eq "release") { Push-Location (Join-Path $src "src" "js-host-api"); try { npx napi build --platform --release --strip; if ($LASTEXITCODE -ne 0) { throw "hyperlight-js release addon build failed" } } finally { Pop-Location } }; $linkPath = [IO.Path]::GetFullPath("{{hyperlight-link}}"); $targetPath = Join-Path $src "src" "js-host-api"; New-Item -ItemType Directory -Path (Split-Path $linkPath) -Force | Out-Null; if (Test-Path $linkPath) { cmd /c rmdir /q $linkPath; if ($LASTEXITCODE -ne 0) { throw "Failed to replace js-host-api junction" } }; cmd /c mklink /J $linkPath $targetPath; if ($LASTEXITCODE -ne 0) { throw "Failed to create js-host-api junction" }; Write-Output "🔗 deps/js-host-api -> $targetPath ({{hyperlight-js-tag}})"
 
 # Build the hyperlight-analysis-guest NAPI addon (debug)
 [private]
@@ -134,6 +138,46 @@ install-release: (build-hyperlight "release") build-analysis-guest-release
 # First-time setup: build native addons, install npm deps
 setup: ensure-tools install
     @echo "✅ Setup complete — run 'just start' to launch the agent"
+
+# First-time setup with release native addons (tests must not rebuild debug).
+setup-release: ensure-tools install-release
+    @echo "Release setup complete"
+
+# Cross-build both x64 Linux addons; test them in a musl container, not glibc.
+[linux]
+build-musl: install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rustup target add --toolchain 1.99.1 x86_64-unknown-linux-musl
+    # NAPI requests dynamic musl CRT, but Rust's musl target also requests
+    # libgcc_s. Use the GCC archive under that name so it is linked statically;
+    # the glibc host's libgcc_s.so.1 must not be pulled into these addons.
+    musl_lib=$(mktemp -d)
+    trap 'rm -rf "$musl_lib"' EXIT
+    ln -s "$(musl-gcc -print-file-name=libgcc.a)" "$musl_lib/libgcc_s.so.1"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+    export CC_x86_64_unknown_linux_musl=musl-gcc
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-L$musl_lib"
+    build_musl() {
+      local -a flags=(--platform --release --strip)
+      if npx napi build --help | grep -q -- --binary-only; then
+        flags+=(--binary-only)
+      fi
+      npx napi build "${flags[@]}" --target x86_64-unknown-linux-musl "$@"
+    }
+    cd "{{hyperlight-link}}"
+    rustup target add x86_64-unknown-linux-musl
+    build_musl
+    cd "{{analysis-guest-dir}}"
+    build_musl --manifest-path host/Cargo.toml
+    node -e "require('fs').copyFileSync('host/hyperlight-analysis.linux-x64-musl.node', 'hyperlight-analysis.linux-x64-musl.node')"
+    for addon in "{{hyperlight-link}}/js-host-api.linux-x64-musl.node" "{{analysis-guest-dir}}/hyperlight-analysis.linux-x64-musl.node"; do
+      readelf -d "$addon" | grep -q 'Shared library: \[libc.so\]'
+      if readelf -d "$addon" | grep -Eq 'libc\.so\.6|ld-linux|libgcc_s'; then
+        echo "Glibc or shared GCC runtime dependency in $addon" >&2
+        exit 1
+      fi
+    done
 
 # ── Development ──────────────────────────────────────────────────────
 
@@ -228,21 +272,21 @@ test-analysis-guest:
 
 # Build the custom runtime for the hyperlight target (debug)
 build-runtime: ensure-hyperlight-src
-    cd "{{runtime-dir}}" && cargo +1.89 hyperlight build --target-dir target
+    cd "{{runtime-dir}}" && cargo hyperlight build --target-dir target
 
 # Build the custom runtime for the hyperlight target (release)
 build-runtime-release: ensure-hyperlight-src
-    cd "{{runtime-dir}}" && cargo +1.89 hyperlight build --target-dir target --release
+    cd "{{runtime-dir}}" && cargo hyperlight build --target-dir target --release
 
 # Lint Rust code in the custom runtime
 lint-runtime:
-    cd "{{runtime-dir}}" && cargo +1.89 clippy --workspace -- -D warnings
-    cd "{{runtime-dir}}" && cargo +1.89 fmt --check
+    cd "{{runtime-dir}}" && cargo clippy --workspace -- -D warnings
+    cd "{{runtime-dir}}" && cargo fmt --check
     @echo "✅ Runtime lint passed"
 
 # Format Rust code in the custom runtime
 fmt-runtime:
-    cd "{{runtime-dir}}" && cargo +1.89 fmt --all
+    cd "{{runtime-dir}}" && cargo fmt --all
 
 # Full lint: TypeScript + Rust (analysis-guest + runtime)
 lint-all: lint lint-analysis-guest lint-runtime

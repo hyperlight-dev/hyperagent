@@ -12,7 +12,7 @@ default:
 
 # Build the analysis runtime guest binary
 build-runtime profile="release":
-    cd runtime && cargo +nightly build --profile {{ if profile == "debug" { "dev" } else { profile } }} --target x86_64-hyperlight-none -Zbuild-std=core,alloc -Zbuild-std-features=compiler-builtins-mem
+    cd runtime && cargo hyperlight build --profile {{ if profile == "debug" { "dev" } else { profile } }} --target-dir ../target/hyperlight-analysis-runtime
 
 # Build the host crate (includes building runtime)
 build profile="release":
