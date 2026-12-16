@@ -227,14 +227,13 @@ checksum = "8ae3f5d315924270530207e2a68396c3cc547f6dca3fbdca317cfb1a51edb593"
 
 [[package]]
 name = "cargo-hyperlight"
-version = "0.1.15"
+version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cca0d3b8a8a79c7d55aecb3f68afe40675e70871ec7056f30fecee82cff1b877"
+checksum = "649bf2d5e083af627b83dadec14af9228148bf6407bc430cd7b1e07b413d7f4a"
 dependencies = [
  "anyhow",
  "clap",
  "console",
- "const_format",
  "glob",
  "libc",
  "object",
@@ -243,9 +242,11 @@ dependencies = [
  "quote",
  "regex",
  "rustc-demangle",
+ "rustc_version",
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "toml",
  "which",
