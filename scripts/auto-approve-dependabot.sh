@@ -4,6 +4,7 @@ set -o pipefail
 
 # This script checks for open PRs from dependabot that have all checks passing and have not been
 # modified by another user, and approves+merges them automatically.
+# Retry UNKNOWN mergeability up to 6 times, 5 seconds apart, before skipping.
 # To be run as a GitHub action.
 
 # Check if repository argument is provided
@@ -127,8 +128,17 @@ echo "$dependabot_prs" | jq -c '.[]' | while read -r pr; do
         gh pr merge "$pr_number" -R "$REPO" --auto --squash
         echo "  ✅ Auto-merge enabled for PR #$pr_number"
     elif [ "$all_checks_pass" = true ]; then
-        # Check if PR is up-to-date with base branch
-        merge_status=$(gh pr view "$pr_number" -R "$REPO" --json mergeStateStatus -q '.mergeStateStatus')
+        # GitHub recalculates mergeability asynchronously after approvals/base updates.
+        for attempt in 1 2 3 4 5 6; do
+            merge_status=$(gh pr view "$pr_number" -R "$REPO" --json mergeStateStatus -q '.mergeStateStatus')
+            if [ "$merge_status" != "UNKNOWN" ]; then
+                break
+            fi
+            if [ "$attempt" -lt 6 ]; then
+                echo "  ⏳ PR #$pr_number merge status is UNKNOWN (attempt $attempt/6); retrying in 5 seconds"
+                sleep 5
+            fi
+        done
         
         case "$merge_status" in
             CLEAN)
@@ -147,6 +157,9 @@ echo "$dependabot_prs" | jq -c '.[]' | while read -r pr; do
                 ;;
             DIRTY|BLOCKED)
                 echo "  ⚠️ Skipping PR #$pr_number because it cannot be auto-merged (status: $merge_status)"
+                ;;
+            UNKNOWN)
+                echo "  ⚠️ Skipping PR #$pr_number: merge status remained UNKNOWN after 6 attempts"
                 ;;
             *)
                 echo "  ⚠️ Skipping PR #$pr_number due to unsupported merge status: $merge_status"
