@@ -111,7 +111,7 @@ build-hyperlight target="debug": ensure-hyperlight-src
 [private]
 [windows]
 build-hyperlight target="debug": ensure-hyperlight-src
-  $src = "{{hyperlight-src}}"; Push-Location $src; just build {{ if target == "debug" { "" } else { target } }}; Pop-Location; if ("{{target}}" -eq "release") { Push-Location (Join-Path $src "src" "js-host-api"); npx napi build --platform --release --strip; Pop-Location }; $linkPath = [IO.Path]::GetFullPath("{{hyperlight-link}}"); $targetPath = Join-Path $src "src" "js-host-api"; New-Item -ItemType Directory -Path (Split-Path $linkPath) -Force | Out-Null; if (Test-Path $linkPath) { cmd /c rmdir /q $linkPath 2>$null }; cmd /c mklink /J $linkPath $targetPath; Write-Output "🔗 deps/js-host-api -> $targetPath ({{hyperlight-js-tag}})"
+  $ErrorActionPreference = "Stop"; $src = "{{hyperlight-src}}"; Push-Location $src; try { just build {{ if target == "debug" { "" } else { target } }}; if ($LASTEXITCODE -ne 0) { throw "hyperlight-js build failed" } } finally { Pop-Location }; if ("{{target}}" -eq "release") { Push-Location (Join-Path $src "src" "js-host-api"); try { npx napi build --platform --release --strip; if ($LASTEXITCODE -ne 0) { throw "hyperlight-js release addon build failed" } } finally { Pop-Location } }; $linkPath = [IO.Path]::GetFullPath("{{hyperlight-link}}"); $targetPath = Join-Path $src "src" "js-host-api"; New-Item -ItemType Directory -Path (Split-Path $linkPath) -Force | Out-Null; if (Test-Path $linkPath) { cmd /c rmdir /q $linkPath; if ($LASTEXITCODE -ne 0) { throw "Failed to replace js-host-api junction" } }; cmd /c mklink /J $linkPath $targetPath; if ($LASTEXITCODE -ne 0) { throw "Failed to create js-host-api junction" }; Write-Output "🔗 deps/js-host-api -> $targetPath ({{hyperlight-js-tag}})"
 
 # Build the hyperlight-analysis-guest NAPI addon (debug)
 [private]
@@ -138,6 +138,23 @@ install-release: (build-hyperlight "release") build-analysis-guest-release
 # First-time setup: build native addons, install npm deps
 setup: ensure-tools install
     @echo "✅ Setup complete — run 'just start' to launch the agent"
+
+# First-time setup with release native addons (tests must not rebuild debug).
+setup-release: ensure-tools install-release
+    @echo "Release setup complete"
+
+# Cross-build both x64 Linux addons; test them in a musl container, not glibc.
+[linux]
+build-musl: install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rustup target add --toolchain 1.99.1 x86_64-unknown-linux-musl
+    cd "{{hyperlight-link}}"
+    rustup target add x86_64-unknown-linux-musl
+    npx napi build --platform --release --strip --target x86_64-unknown-linux-musl
+    cd "{{analysis-guest-dir}}"
+    npx napi build --platform --release --strip --target x86_64-unknown-linux-musl --manifest-path host/Cargo.toml
+    node -e "require('fs').copyFileSync('host/hyperlight-analysis.linux-x64-musl.node', 'hyperlight-analysis.linux-x64-musl.node')"
 
 # ── Development ──────────────────────────────────────────────────────
 

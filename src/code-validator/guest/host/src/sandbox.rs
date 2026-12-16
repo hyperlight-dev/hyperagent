@@ -173,10 +173,18 @@ pub fn check_hyperlight_availability() -> Result<String> {
         Ok("whp".to_string())
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        Ok("hvf".to_string())
+    }
+
+    #[cfg(not(any(
+        target_os = "windows",
+        all(target_os = "macos", target_arch = "aarch64")
+    )))]
     Err(Error::new(
         Status::GenericFailure,
-        "No hypervisor backend available. Ensure KVM, MSHV, or WHP is enabled.",
+        "No hypervisor backend available. Ensure KVM, MSHV, WHP, or macOS HVF is enabled.",
     ))
 }
 

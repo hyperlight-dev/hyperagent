@@ -8,7 +8,7 @@ This crate provides secure code analysis operations that run inside a Hyperlight
 
 ### Security Properties
 
-- **Hypervisor isolation**: All analysis runs in a hardware-isolated micro-VM (KVM/MSHV/WHP)
+- **Hypervisor isolation**: All analysis runs in a hardware-isolated micro-VM (KVM/MSHV/WHP/HVF)
 - **Linear-time regex**: Uses regex-automata DFA engine (no backtracking, ReDoS impossible)
 - **Binary integrity**: SHA256 verified before every guest load
 - **Stateless design**: Each analysis call is independent
@@ -28,12 +28,19 @@ This crate provides secure code analysis operations that run inside a Hyperlight
 
 ### Prerequisites
 
-- Rust nightly toolchain
-- Node.js >= 18
+- Rust 1.99.1 for the host, Rust 1.90 with rust-src/llvm-tools for the guest, and cargo-hyperlight 0.1.15 (installed by root `just ensure-tools`)
+- Node.js >= 22, matching the native addon architecture
 - Just command runner (`cargo install just`)
 - Hypervisor support:
   - **Linux**: KVM (`/dev/kvm`) or MSHV (`/dev/mshv`)
   - **Windows**: Windows Hypervisor Platform (WHP)
+  - **macOS ARM64**: Hypervisor.framework (HVF), with a Hypervisor-entitled Node executable
+
+Supported host targets are Linux x64 glibc/musl, Linux ARM64 glibc,
+Windows x64/ARM64, and macOS ARM64. The build selects the matching
+`x86_64-hyperlight-none` or `aarch64-hyperlight-none` guest explicitly.
+See [platform setup](../../../docs/DEVELOPMENT.md#macos-apple-silicon) for macOS
+signing, LLVM archiving, and Windows ARM64 libclang requirements.
 
 ### Build Commands
 

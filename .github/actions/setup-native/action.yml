@@ -1,0 +1,34 @@
+name: Set up native build
+description: Match upstream Hyperlight platform toolchains and hypervisor access.
+inputs:
+  arch:
+    description: Node.js architecture
+    default: x64
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: "22"
+        architecture: ${{ inputs.arch }}
+    - uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e # v2.3.3
+      with:
+        additional-toolchain-directory: src/sandbox/runtime
+        just-version: "1.51"
+    - name: Configure ARM64 libclang
+      if: runner.os == 'Windows' && inputs.arch == 'arm64'
+      shell: pwsh
+      run: |
+        if (-not $env:VSINSTALLDIR) { throw "VSINSTALLDIR is not set" }
+        $llvmPath = Join-Path $env:VSINSTALLDIR "VC\Tools\Llvm\ARM64\bin"
+        if (-not (Test-Path (Join-Path $llvmPath "libclang.dll"))) {
+          throw "ARM64 libclang not found in $llvmPath"
+        }
+        "LIBCLANG_PATH=$llvmPath" >> "$env:GITHUB_ENV"
+        $llvmPath >> "$env:GITHUB_PATH"
+    - name: Set up signed Node and LLVM archiver
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        just ensure-tools
+        bash scripts/setup-macos.sh

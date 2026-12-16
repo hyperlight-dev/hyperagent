@@ -105,6 +105,12 @@ fn find_target_dir() -> PathBuf {
 
 fn build_runtime() -> PathBuf {
     let profile = env::var_os("PROFILE").unwrap();
+    let arch = env::var("CARGO_CFG_TARGET_ARCH")
+        .unwrap_or_else(|error| panic!("Could not determine analysis guest architecture: {error}"));
+    let target = match arch.as_str() {
+        "x86_64" | "aarch64" => format!("{arch}-hyperlight-none"),
+        _ => panic!("Unsupported analysis guest architecture: {arch}"),
+    };
 
     let target_dir = find_target_dir();
     // Use a separate target directory to avoid deadlock
@@ -143,6 +149,8 @@ fn build_runtime() -> PathBuf {
         .arg("build")
         .arg("--profile")
         .arg(cargo_profile)
+        .arg("--target")
+        .arg(&target)
         .arg("--target-dir")
         .arg(&target_dir)
         .arg("--manifest-path")
@@ -162,7 +170,7 @@ fn build_runtime() -> PathBuf {
     });
 
     let resource = target_dir
-        .join("x86_64-hyperlight-none")
+        .join(&target)
         .join(&profile)
         .join("hyperlight-analysis-runtime");
 

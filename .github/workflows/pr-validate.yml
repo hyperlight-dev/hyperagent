@@ -47,6 +47,7 @@ jobs:
               - 'Justfile'
               - 'Dockerfile'
               - '.github/workflows/**'
+              - '.github/actions/**'
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         id: docs-only
         with:
@@ -59,7 +60,14 @@ jobs:
     name: Lint & Test
     needs: [docs-pr]
     if: needs.docs-pr.outputs.docs-only != 'true'
-    runs-on: [self-hosted, Linux, X64, "1ES.Pool=hld-kvm-amd","JobId=hyperagent-pr-validate-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}"]
+    runs-on:
+      [
+        self-hosted,
+        Linux,
+        X64,
+        "1ES.Pool=hld-kvm-amd",
+        "JobId=hyperagent-pr-validate-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}",
+      ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -84,74 +92,101 @@ jobs:
 
   # Build and test on all hypervisor configurations (1ES runners have Rust + just)
   build-and-test:
-    name: Build & Test (${{ matrix.build }})
+    name: Build & Test (${{ matrix.platform.name }} ${{ matrix.config }})
     needs: [docs-pr]
     if: needs.docs-pr.outputs.docs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
-        build:
-          - linux-kvm-debug
-          - linux-kvm-release
-          - linux-mshv-debug
-          - linux-mshv-release
-          - windows-whp-debug
-          - windows-whp-release
-        include:
-          - build: linux-kvm-debug
-            hypervisor: kvm
-            config: debug
-          - build: linux-kvm-release
-            hypervisor: kvm
-            config: release
-          - build: linux-mshv-debug
-            hypervisor: mshv
-            config: debug
-          - build: linux-mshv-release
-            hypervisor: mshv
-            config: release
-          - build: windows-whp-debug
-            hypervisor: whp
-            config: debug
-          - build: windows-whp-release
-            hypervisor: whp
-            config: release
-    runs-on: ${{ fromJson(
-      format('["self-hosted", "{0}", "X64", "1ES.Pool=hld-{1}-amd", "JobId={2}-{3}-{4}-{5}"]',
-        matrix.hypervisor == 'whp' && 'Windows' || 'Linux',
-        matrix.hypervisor == 'whp' && 'win2025' || matrix.hypervisor == 'mshv' && 'azlinux3-mshv' || 'kvm',
-        matrix.build,
-        github.run_id,
-        github.run_number,
-        github.run_attempt)) }}
+        config: [debug, release]
+        platform:
+          - name: linux-kvm-x64
+            arch: x64
+            os: Linux
+            pool: hld-kvm-amd
+          - name: linux-mshv-x64
+            arch: x64
+            os: Linux
+            pool: hld-azlinux3-mshv-amd
+          - name: windows-whp-x64
+            arch: x64
+            os: Windows
+            pool: hld-win2025-amd
+          - name: linux-kvm-arm64
+            arch: arm64
+            labels: '["self-hosted", "Linux", "arm64", "kvm"]'
+          - name: macos-hvf-arm64
+            arch: arm64
+            labels: '["self-hosted", "macos", "arm64", "hvf"]'
+          - name: windows-whp-arm64
+            arch: arm64
+            os: Windows
+            pool: hl-windows-arm
+    runs-on: ${{ fromJson(matrix.platform.labels || format('["self-hosted", "{0}", "{1}", "1ES.Pool={2}", "JobId={3}-{4}-{5}-{6}"]', matrix.platform.os, matrix.platform.arch, matrix.platform.pool, matrix.platform.name, matrix.config, github.run_id, github.run_attempt)) }}
+    env:
+      REQUIRE_NATIVE_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: ./.github/actions/setup-native
         with:
-          node-version: "22"
-
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+          arch: ${{ matrix.platform.arch }}
 
       # PDF visual regression tests run on a dedicated ubuntu-22.04 hosted
       # runner (see pdf-visual job). They self-skip here because pdftoppm is absent.
 
       - name: Setup
-        run: just setup
+        run: just ${{ matrix.config == 'release' && 'setup-release' || 'setup' }}
 
       - name: Build binary
         run: node scripts/build-binary.js ${{ matrix.config == 'release' && '--release' || '' }}
 
+      - name: Native ABI and bundled runtime smoke test
+        run: |
+          node dist/bin/hyperagent --version
+          node scripts/test-native-runtime.js --bundled
+
       - name: Run tests
-        run: just test
+        run: npm test
+
+      - name: Rust runtime tests
+        working-directory: src/code-validator/guest
+        run: cargo test --workspace ${{ matrix.config == 'release' && '--release' || '' }} -- --test-threads=1
 
       - name: Upload binary artifact
         if: matrix.config == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: hyperagent-${{ matrix.build }}
+          name: hyperagent-${{ matrix.platform.name }}-${{ matrix.config }}
           path: dist/
           retention-days: 7
+
+  build-musl:
+    name: Build & Test (linux-x64-musl release)
+    needs: [docs-pr]
+    if: needs.docs-pr.outputs.docs-only != 'true'
+    runs-on:
+      [
+        self-hosted,
+        Linux,
+        X64,
+        "1ES.Pool=hld-kvm-amd",
+        "JobId=musl-${{ github.run_id }}-${{ github.run_attempt }}",
+      ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-native
+      - run: just ensure-tools
+      - name: Install musl compiler and container runtime
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          if ! command -v docker >/dev/null; then
+            sudo apt-get install -y docker.io
+          fi
+          sudo systemctl start docker
+      - run: just build-musl
+      - name: Native ABI smoke test on musl with KVM
+        run: sudo docker run --rm --device=/dev/kvm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$GITHUB_WORKSPACE" node:22-alpine node scripts/test-native-runtime.js
 
   # Lint Windows-only Rust code paths (cfg(target_os = "windows") / WHP) that
   # the Linux lint-and-test job never scans. Runs the analysis-guest clippy
@@ -161,7 +196,14 @@ jobs:
     name: Clippy (Windows)
     needs: [docs-pr]
     if: needs.docs-pr.outputs.docs-only != 'true'
-    runs-on: [self-hosted, Windows, X64, "1ES.Pool=hld-win2025-amd", "JobId=clippy-windows-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}"]
+    runs-on:
+      [
+        self-hosted,
+        Windows,
+        X64,
+        "1ES.Pool=hld-win2025-amd",
+        "JobId=clippy-windows-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}",
+      ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -255,7 +297,16 @@ jobs:
   # Gate PR merges on all jobs passing
   ci-status:
     name: CI Status
-    needs: [docs-pr, lint-and-test, build-and-test, clippy-windows, pdf-visual, build-docker]
+    needs:
+      [
+        docs-pr,
+        lint-and-test,
+        build-and-test,
+        build-musl,
+        clippy-windows,
+        pdf-visual,
+        build-docker,
+      ]
     if: always()
     runs-on: ubuntu-latest
     steps:

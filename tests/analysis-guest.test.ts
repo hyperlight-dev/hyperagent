@@ -53,6 +53,9 @@ describe("analysis-guest", () => {
 
       beforeAll(async () => {
         const result = await checkAvailability();
+        if (process.env.REQUIRE_NATIVE_TESTS === "1") {
+          expect(result.available, result.error).toBe(true);
+        }
         isAvailable = result.available;
       });
 

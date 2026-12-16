@@ -21,6 +21,8 @@ limitations under the License.
 //! link flags (see build.rs) — to return a deterministic fixed timestamp.
 
 mod clock;
+#[cfg(target_arch = "aarch64")]
+mod string;
 
 // QuickJS permits zero when the allocator cannot report usable allocation sizes.
 #[unsafe(no_mangle)]

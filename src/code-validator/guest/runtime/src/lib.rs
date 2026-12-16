@@ -32,6 +32,10 @@ pub mod metadata;
 pub mod plugin_scan;
 pub mod validator;
 
+#[cfg(test)]
+#[path = "main/stubs/string.rs"]
+mod string_stubs;
+
 use alloc::format;
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
