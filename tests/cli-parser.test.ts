@@ -45,6 +45,17 @@ describe("parseCliArgs — breaking flag cleanup", () => {
     vi.restoreAllMocks();
   });
 
+  // ── --check-sdk-runtime ──────────────────────────────────────────
+  describe("--check-sdk-runtime", () => {
+    it("is disabled by default", () => {
+      expect(parseCliArgs([]).checkSdkRuntime).toBe(false);
+    });
+
+    it("enables the auth-free SDK runtime smoke check", () => {
+      expect(parseCliArgs(["--check-sdk-runtime"]).checkSdkRuntime).toBe(true);
+    });
+  });
+
   // ── --model ──────────────────────────────────────────────────────
   describe("--model", () => {
     it("defaults to Claude Opus 5.5 when unset", () => {

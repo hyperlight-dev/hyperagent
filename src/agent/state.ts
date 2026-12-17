@@ -13,8 +13,8 @@ import type {
   CopilotClient,
   CopilotSession,
   AssistantMessageEvent,
-  ModelInfo,
-} from "@github/copilot-sdk";
+  Model,
+} from "@microsoft/copilot-sdk";
 import type { Interface as ReadlineInterface } from "node:readline/promises";
 import type { CliConfig } from "./cli-parser.js";
 
@@ -139,7 +139,7 @@ export interface AgentState {
   activeSession: CopilotSession | null;
 
   /** Cached model list from `client.listModels()`. */
-  cachedModels: ModelInfo[] | null;
+  cachedModels: Model[] | null;
 
   // ── Event Handler ─────────────────────────────────────────────────
 

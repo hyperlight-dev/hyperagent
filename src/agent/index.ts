@@ -8,8 +8,8 @@
 // Think of it as giving an AI a calculator, except the calculator can
 // run arbitrary safe JavaScript inside a hardware-isolated micro-VM.
 //
-// ⚠️  The @github/copilot-sdk is in Technical Preview. The API surface
-//     may change between releases. Pin your dependency version.
+// ⚠️  The @microsoft/copilot-sdk API may change between releases.
+//     Pin your dependency version.
 //
 // Usage:
 //   npx hyperagent                              # Launch with defaults
@@ -27,11 +27,12 @@
 import {
   CopilotClient,
   CopilotSession,
+  RuntimeConnection,
   defineTool,
   approveAll,
   type AssistantMessageEvent,
-  type ModelInfo,
-} from "@github/copilot-sdk";
+  type Model,
+} from "@microsoft/copilot-sdk";
 import * as readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { randomUUID } from "node:crypto";
@@ -1268,7 +1269,7 @@ async function handleSlashCommand(
  * inside a Hyperlight micro-VM sandbox.
  *
  * ⚠️  We use a raw JSON Schema for parameters instead of Zod because
- *     the SDK bundles its own Zod in node_modules/@github/copilot-sdk/
+ *     the SDK bundles its own Zod in node_modules/@microsoft/copilot-sdk/
  *     node_modules/zod/. When defineTool checks instanceof ZodSchema,
  *     it checks against ITS Zod — not ours. Two different Zod instances
  *     means the instanceof fails silently and the tool never registers
@@ -2670,6 +2671,15 @@ let bashRunnerRegistered = false;
  * for memory during compilation. Created lazily on first execute_bash call.
  */
 let bashSandbox: ReturnType<typeof createSandboxTool> | null = null;
+
+async function shutdownNativeResources(): Promise<void> {
+  try {
+    await shutdownAnalysisGuest();
+  } finally {
+    bashSandbox = null;
+    bashRunnerRegistered = false;
+  }
+}
 
 /**
  * Create (or return existing) dedicated bash sandbox.
@@ -6084,463 +6094,473 @@ function buildSessionConfig() {
     // The LLM can invoke /pptx-expert to get PPTX building best practices.
     // System skills ship with the binary; user skills live in
     // ~/.hyperagent/skills/ and override system skills with the same name.
-    skillDirectories: [join(CONTENT_ROOT, "skills"), getUserSkillsDir()],
+    skills: {
+      directories: [join(CONTENT_ROOT, "skills"), getUserSkillsDir()],
+    },
     systemMessage: {
       mode: "replace" as const,
       content: fullSystemMessage,
     },
-    tools: [
-      registerHandlerTool,
-      executeJavascriptTool,
-      executeBashTool,
-      deleteHandlerTool,
-      deleteHandlersTool,
-      getHandlerSourceTool,
-      editHandlerTool,
-      listHandlersTool,
-      sandboxResetTool,
-      configureSandboxTool,
-      managePluginTool,
-      listPluginsTool,
-      pluginInfoTool,
-      sandboxHelpTool,
-      applyProfileTool,
-      registerModuleTool,
-      listModulesTool,
-      moduleInfoTool,
-      deleteModuleTool,
-      generateSkillTool,
-      writeOutputTool,
-      readInputTool,
-      readOutputTool,
-      // MCP SDK tools — gated inside handlers, always registered
-      listMCPServersTool,
-      mcpServerInfoTool,
-      mcpToolInfoTool,
-      manageMCPTool,
-      // Conditionally include tuning tool — only when --tune is active
-      ...(state.tuneEnabled ? [llmThoughtTool] : []),
-    ],
-    // Hide SDK built-in tools (bash, create, edit, view, grep, etc.)
-    // so the LLM only sees our custom tools. Without this, the LLM
-    // wastes tokens trying bash/web_fetch/create_file before discovering
-    // they're all blocked. Our onPreToolUse gate still blocks anything
-    // not in ALLOWED_TOOLS as a safety net.
-    availableTools: [
-      "register_handler",
-      "execute_javascript",
-      "execute_bash",
-      "delete_handler",
-      "get_handler_source",
-      "edit_handler",
-      "list_handlers",
-      "reset_sandbox",
-      "configure_sandbox",
-      "manage_plugin",
-      "list_plugins",
-      "plugin_info",
-      "sandbox_help",
-      "apply_profile",
-      "register_module",
-      "list_modules",
-      "module_info",
-      "delete_module",
-      "generate_skill",
-      "write_output",
-      "read_input",
-      "read_output",
-      "ask_user",
-      "report_intent",
-      // MCP tools — always listed, gated inside handler
-      "list_mcp_servers",
-      "mcp_server_info",
-      "mcp_tool_info",
-      "manage_mcp",
-      // SDK built-in "skill" tool — required so /<skill-name> actually
-      // injects the matching SKILL.md body into the conversation. The
-      // SDK loads skills from `skillDirectories` above, but the model
-      // can't invoke them unless the tool itself is whitelisted here.
-      // Without this, /kql-expert lands as raw text and the model
-      // improvises a generic greeting instead of using the curated
-      // guidance.
-      "skill",
-      // Conditionally expose tuning tool
-      ...(state.tuneEnabled ? ["llm_thought"] : []),
-    ],
-    onPermissionRequest: approveAll,
+    tools: {
+      definitions: [
+        registerHandlerTool,
+        executeJavascriptTool,
+        executeBashTool,
+        deleteHandlerTool,
+        deleteHandlersTool,
+        getHandlerSourceTool,
+        editHandlerTool,
+        listHandlersTool,
+        sandboxResetTool,
+        configureSandboxTool,
+        managePluginTool,
+        listPluginsTool,
+        pluginInfoTool,
+        sandboxHelpTool,
+        applyProfileTool,
+        registerModuleTool,
+        listModulesTool,
+        moduleInfoTool,
+        deleteModuleTool,
+        generateSkillTool,
+        writeOutputTool,
+        readInputTool,
+        readOutputTool,
+        // MCP SDK tools — gated inside handlers, always registered
+        listMCPServersTool,
+        mcpServerInfoTool,
+        mcpToolInfoTool,
+        manageMCPTool,
+        // Conditionally include tuning tool — only when --tune is active
+        ...(state.tuneEnabled ? [llmThoughtTool] : []),
+      ],
+      // Hide SDK built-in tools (bash, create, edit, view, grep, etc.)
+      // so the LLM only sees our custom tools. Without this, the LLM
+      // wastes tokens trying bash/web_fetch/create_file before discovering
+      // they're all blocked. Our onPreToolUse gate still blocks anything
+      // not in ALLOWED_TOOLS as a safety net.
+      availableTools: [
+        "register_handler",
+        "execute_javascript",
+        "execute_bash",
+        "delete_handler",
+        "get_handler_source",
+        "edit_handler",
+        "list_handlers",
+        "reset_sandbox",
+        "configure_sandbox",
+        "manage_plugin",
+        "list_plugins",
+        "plugin_info",
+        "sandbox_help",
+        "apply_profile",
+        "register_module",
+        "list_modules",
+        "module_info",
+        "delete_module",
+        "generate_skill",
+        "write_output",
+        "read_input",
+        "read_output",
+        "ask_user",
+        // v2 emits assistant.intent directly; report_intent is no longer a tool.
+        // MCP tools — always listed, gated inside handler
+        "list_mcp_servers",
+        "mcp_server_info",
+        "mcp_tool_info",
+        "manage_mcp",
+        // SDK built-in "skill" tool — required so /<skill-name> actually
+        // injects the matching SKILL.md body into the conversation. The
+        // SDK loads skills from `skillDirectories` above, but the model
+        // can't invoke them unless the tool itself is whitelisted here.
+        // Without this, /kql-expert lands as raw text and the model
+        // improvises a generic greeting instead of using the curated
+        // guidance.
+        "skill",
+        // Conditionally expose tuning tool
+        ...(state.tuneEnabled ? ["llm_thought"] : []),
+      ],
+    },
+    permissions: { onRequest: approveAll },
     // Enable the ask_user tool — the LLM can ask structured questions
     // with optional multiple‐choice answers. Complements (does NOT
     // replace) our /command suggestion regex system.
-    onUserInputRequest: createUserInputHandler(
-      () => state.readlineInstance,
-      () => spinner,
-      () => state.autoApprove,
-    ),
-    hooks: {
-      onPreToolUse: async (toolInput: {
-        toolName: string;
-        toolArgs?: unknown;
-      }) => {
-        const allowed = ALLOWED_TOOLS.has(toolInput.toolName);
-        if (state.debugEnabled) {
-          debugLog(
-            `onPreToolUse: ${toolInput.toolName} → ${allowed ? "ALLOW" : "DENY"}`,
-          );
-        }
-        if (!allowed) {
-          return { permissionDecision: "deny" as const };
-        }
-
-        // Module discovery enforcement: block register_handler / edit_handler
-        // until list_modules has been called. The LLM must discover APIs
-        // before writing code — guessing function signatures causes crashes.
-        if (
-          (toolInput.toolName === "register_handler" ||
-            toolInput.toolName === "edit_handler") &&
-          !state.hasCalledListModules &&
-          !state.skipSuggest
-        ) {
-          debugLog(
-            `onPreToolUse: BLOCKED ${toolInput.toolName} — API discovery not done yet`,
-          );
-          // Check if any plugins are enabled to customize the message
-          const enabledPlugins = pluginManager
-            .listPlugins()
-            .filter((p) => p.state === "enabled");
-          const pluginGuidance =
-            enabledPlugins.length > 0
-              ? `You have ${enabledPlugins.length} plugin(s) enabled (${enabledPlugins.map((p) => p.manifest.name).join(", ")}). ` +
-                "Call plugin_info(name) for each to learn their host:* module APIs. "
-              : "";
-          return {
-            permissionDecision: "deny" as const,
-            permissionDecisionReason:
-              "BLOCKED: You must discover APIs before writing code. " +
-              "Call list_modules() to see available ha:* modules, then module_info(name) " +
-              "for each module you plan to import. " +
-              pluginGuidance +
-              "Never guess function signatures — this causes runtime crashes.",
-          };
-        }
-
-        // Soft reminder when writing code — inject critical rules prominently.
-        if (
-          toolInput.toolName === "register_handler" ||
-          toolInput.toolName === "edit_handler"
-        ) {
-          // Check the handler code for regex HTML stripping without ha:html import.
-          // This is the most common mistake — the LLM writes regex to strip HTML
-          // tags instead of using the native Rust parseHtml() which is faster
-          // and more correct.
-          const args = toolInput.toolArgs as
-            Record<string, unknown> | undefined;
-          const code =
-            typeof args?.code === "string"
-              ? args.code
-              : typeof args?.newString === "string"
-                ? args.newString
-                : "";
-
-          if (code) {
-            const importsFetch =
-              code.includes("host:fetch") || code.includes("fetchText");
-            const importsHtml = code.includes("ha:html");
-            const hasHtmlRegex =
-              /<\[?\^?>?\]+?>/.test(code) || // /<[^>]+>/g pattern
-              /<script/.test(code) || // <script tag stripping
-              /<style/.test(code) || // <style tag stripping
-              /\.replace\(.*<.*>/s.test(code); // .replace(/<.../
-
-            if (importsFetch && hasHtmlRegex && !importsHtml) {
-              return {
-                permissionDecision: "deny" as const,
-                permissionDecisionReason:
-                  "BLOCKED: Your handler imports host:fetch and uses regex to strip HTML tags, " +
-                  "but does not import ha:html. You MUST use the native parseHtml() function instead of regex. " +
-                  "Fix: import { parseHtml } from 'ha:html'; then use: const { text, links } = parseHtml(html); " +
-                  "parseHtml() is a native Rust parser — faster and handles malformed HTML correctly.",
-              };
-            }
-          }
-
-          const parts: string[] = [];
-
-          // CRITICAL: Put the most important reminders FIRST — the LLM
-          // is more likely to follow instructions at the top.
-          parts.push(
-            "⚠️ BEFORE REGISTERING THIS HANDLER, VERIFY:",
-            "• Have you called module_info() for ALL modules you're importing?",
-          );
-
-          // Only warn about ha:html if fetch plugin is enabled AND allows HTML content
-          const fetchPlugin = pluginManager.getPlugin("fetch");
-          if (fetchPlugin?.state === "enabled") {
-            const allowedTypes = fetchPlugin.config.allowedContentTypes;
-            const htmlAllowed =
-              Array.isArray(allowedTypes) &&
-              allowedTypes.some(
-                (t: unknown) =>
-                  typeof t === "string" && t.includes("text/html"),
-              );
-            if (htmlAllowed) {
-              parts.push(
-                "• If you import host:fetch and handle HTML: you MUST import { parseHtml } from 'ha:html'",
-                "  Do NOT use regex to strip HTML tags — parseHtml() is faster and more correct.",
-              );
-            }
-          }
-
-          parts.push(
-            "• For text output: use write_output(path, content) — no handler needed.",
-          );
-
-          // Re-inject full task guidance below the critical reminders
-          if (state.lastGuidance) {
-            parts.push("", state.lastGuidance);
-          }
-
-          return {
-            permissionDecision: "allow" as const,
-            additionalContext: parts.join("\n"),
-          };
-        }
-
-        return { permissionDecision: "allow" as const };
-      },
-      // Pre-process user prompts — auto-invoke suggest_approach,
-      // inject guidance + current resource state as additional context.
-      // Guidance is stored in state.lastGuidance and re-injected on
-      // every turn so it survives compaction.
-      onUserPromptSubmitted: async (input: { prompt: string }) => {
-        // Track turn count
-        state.totalTurns++;
-
-        // Capture prompt and reset per-prompt tracking flags
-        state.currentUserPrompt = input.prompt;
-        state.hasCalledListModules = false;
-
-        // Slash commands that queue a synthetic prompt (e.g. /save-skill)
-        // set state.skipNextAutoSuggest so the auto-suggest pass doesn't
-        // match unrelated skills on scaffolding terms like "MCP" or
-        // "SKILL.md".  Consume the flag before the suggest pass below.
-        const skipAutoSuggest = state.skipNextAutoSuggest;
-        state.skipNextAutoSuggest = false;
-
-        // Auto-invoke suggest_approach for non-trivial prompts
-        const isNonTrivial = input.prompt.length > 25;
-        if (isNonTrivial && !skipAutoSuggest) {
-          const result = runSuggestApproach(
-            input.prompt,
-            state.preLoadedSkills,
-            [
-              { dir: join(CONTENT_ROOT, "skills"), source: "system" },
-              { dir: getUserSkillsDir(), source: "user" },
-            ],
-            join(CONTENT_ROOT, "patterns"),
-            debugLog,
-          );
-
-          // Enrich with MCP server availability from the running manager
-          if (result.guidance.requiredMcp.length > 0) {
-            if (mcpManager) {
-              const servers = mcpManager.listServers();
-              const serverMap = new Map(servers.map((s) => [s.name, s]));
-              for (const name of result.guidance.requiredMcp) {
-                const conn = serverMap.get(name);
-                const status: MCPServerStatus = conn
-                  ? {
-                      name,
-                      configured: true,
-                      state: conn.state,
-                      toolCount: conn.tools.length,
-                      lastError: conn.lastError,
-                    }
-                  : { name, configured: false };
-                result.guidance.mcpStatus.push(status);
-              }
-            } else {
-              // No MCP manager — mark all required servers as unconfigured
-              for (const name of result.guidance.requiredMcp) {
-                result.guidance.mcpStatus.push({ name, configured: false });
-              }
-            }
-            // Re-format guidance now that mcpStatus is populated
-            result.formatted = formatGuidance(result.guidance);
-          }
-
-          state.lastGuidance = result.formatted;
-
-          // UI feedback — one-liner so the user knows what matched
-          if (result.matchedSkills.length > 0) {
-            console.error(
-              `  ${C.ok("🎯")} Matched: ${result.matchedSkills.join(", ")} → profile: ${result.profile}`,
-            );
-          } else {
-            console.error(
-              `  ${C.dim("📋 No skill match — using generic guidance")}`,
-            );
-          }
-
-          debugLog(
-            `runSuggestApproach: prompt=${JSON.stringify(input.prompt.slice(0, 80))} ` +
-              `matched=[${result.matchedSkills.join(",")}] ` +
-              `profile=${result.profile} ` +
-              `modules=${result.guidance.modules.length} ` +
-              `preLoaded=${state.preLoadedSkills.length > 0}`,
-          );
-        } else if (state.lastGuidance) {
-          // Re-injection of existing guidance on subsequent turns
-          debugLog(
-            `Re-injecting lastGuidance (${state.lastGuidance.length} chars)`,
-          );
-        }
-
-        const bufSizes = sandbox.getEffectiveBufferSizes();
-        const memSizes = sandbox.getEffectiveMemorySizes();
-        const enabledPlugins = pluginManager.getEnabledPlugins();
-
-        const contextParts: string[] = [
-          `Current limits: heap=${memSizes.heapMb}MB, ` +
-            `cpu=${state.cpuTimeoutOverride ?? sandbox.config.cpuTimeoutMs}ms`,
-          `Buffers: in=${bufSizes.inputKb}KB, out=${bufSizes.outputKb}KB`,
-        ];
-        if (state.reasoningEffort) {
-          contextParts.push(`Reasoning effort: ${state.reasoningEffort}`);
-        }
-        if (enabledPlugins.length > 0) {
-          contextParts.push(
-            `Active plugins: ${enabledPlugins.map((p) => p.manifest.name).join(", ")}`,
-          );
-        }
-
-        // Inject guidance (auto-generated or re-injected from previous turn)
-        if (state.lastGuidance) {
-          contextParts.push(state.lastGuidance);
-        }
-
-        return { additionalContext: contextParts.join("\n") };
-      },
-      // Structured error recovery — retry transient failures,
-      // surface human-readable messages for memory errors, and
-      // abort cleanly on system errors.
-      onErrorOccurred: createErrorHandler(
-        () => state.heapOverride ?? sandbox.config.heapSizeMb,
+    interaction: {
+      onUserInputRequest: createUserInputHandler(
+        () => state.readlineInstance,
+        () => spinner,
+        () => state.autoApprove,
       ),
-      // Enrich tool results with additional context for the LLM.
-      // This is the SDK-blessed way to inject agent-level knowledge
-      // (resource limits, active config) alongside raw tool output
-      // without hacking the tool response JSON.
-      onPostToolUse: async (input: {
-        toolName: string;
-        toolResult: { resultType: string; error?: string };
-      }) => {
-        const { toolName, toolResult } = input;
+    },
+    hooks: {
+      handlers: {
+        onPreToolUse: async (toolInput: {
+          toolName: string;
+          toolArgs?: unknown;
+        }) => {
+          const allowed = ALLOWED_TOOLS.has(toolInput.toolName);
+          if (state.debugEnabled) {
+            debugLog(
+              `onPreToolUse: ${toolInput.toolName} → ${allowed ? "ALLOW" : "DENY"}`,
+            );
+          }
+          if (!allowed) {
+            return { permissionDecision: "deny" as const };
+          }
 
-        // ── Session learning tracking ────────────────────────────
-        // Capture lightweight per-tool history for /save-skill to
-        // mine when authoring SKILL.md.  Bounded FIFO so memory
-        // stays flat over long sessions.
-        const success = toolResult.resultType !== "failure";
-        const errorSummary =
-          !success && toolResult.error
-            ? toolResult.error.split("\n")[0].slice(0, 200)
-            : undefined;
-        state.toolCallHistory.push({
-          tool: toolName,
-          success,
-          errorSummary,
-          timestamp: Date.now(),
-        });
-        if (state.toolCallHistory.length > MAX_TOOL_HISTORY) {
-          state.toolCallHistory.splice(
-            0,
-            state.toolCallHistory.length - MAX_TOOL_HISTORY,
-          );
-        }
-        // Top-level MCP tool fallback: when an SDK ever surfaces a
-        // tool as `mcp__<server>__<tool>` we still count the server.
-        // The primary tracking path is the MCP plugin-adapter's onCall
-        // observer (wired in syncPluginsToSandbox above) which catches
-        // calls made via `host:mcp-<name>` imports too.
-        if (success && toolName.startsWith("mcp__")) {
-          const server = toolName.split("__")[1];
-          if (server) state.mcpServersUsed.add(server);
-        }
+          // Module discovery enforcement: block register_handler / edit_handler
+          // until list_modules has been called. The LLM must discover APIs
+          // before writing code — guessing function signatures causes crashes.
+          if (
+            (toolInput.toolName === "register_handler" ||
+              toolInput.toolName === "edit_handler") &&
+            !state.hasCalledListModules &&
+            !state.skipSuggest
+          ) {
+            debugLog(
+              `onPreToolUse: BLOCKED ${toolInput.toolName} — API discovery not done yet`,
+            );
+            // Check if any plugins are enabled to customize the message
+            const enabledPlugins = pluginManager
+              .listPlugins()
+              .filter((p) => p.state === "enabled");
+            const pluginGuidance =
+              enabledPlugins.length > 0
+                ? `You have ${enabledPlugins.length} plugin(s) enabled (${enabledPlugins.map((p) => p.manifest.name).join(", ")}). ` +
+                  "Call plugin_info(name) for each to learn their host:* module APIs. "
+                : "";
+            return {
+              permissionDecision: "deny" as const,
+              permissionDecisionReason:
+                "BLOCKED: You must discover APIs before writing code. " +
+                "Call list_modules() to see available ha:* modules, then module_info(name) " +
+                "for each module you plan to import. " +
+                pluginGuidance +
+                "Never guess function signatures — this causes runtime crashes.",
+            };
+          }
 
-        // For sandbox memory errors, tell the LLM about the current
-        // heap size and how to suggest an increase to the user.
-        if (
-          toolName === "execute_javascript" &&
-          toolResult.resultType === "failure" &&
-          /out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
-            toolResult.error ?? "",
-          )
-        ) {
-          const heapMb = state.heapOverride ?? sandbox.config.heapSizeMb;
-          const scratchMb =
-            state.scratchOverride ?? sandbox.config.scratchSizeMb;
-          return {
-            additionalContext:
-              `Current heap: ${heapMb}MB, scratch: ${scratchMb}MB. ` +
-              `IMPORTANT: "Out of physical memory" or "Guest aborted: 13" means SCRATCH is too low, NOT heap. ` +
-              `Call configure_sandbox({ scratch: ${scratchMb * 2} }) to double scratch memory. ` +
-              `For "malloc failed" or general OOM, call configure_sandbox({ heap: ${heapMb * 2} }). ` +
-              `For "buffer" errors, increase inputBuffer or outputBuffer.`,
-          };
-        }
+          // Soft reminder when writing code — inject critical rules prominently.
+          if (
+            toolInput.toolName === "register_handler" ||
+            toolInput.toolName === "edit_handler"
+          ) {
+            // Check the handler code for regex HTML stripping without ha:html import.
+            // This is the most common mistake — the LLM writes regex to strip HTML
+            // tags instead of using the native Rust parseHtml() which is faster
+            // and more correct.
+            const args = toolInput.toolArgs as
+              Record<string, unknown> | undefined;
+            const code =
+              typeof args?.code === "string"
+                ? args.code
+                : typeof args?.newString === "string"
+                  ? args.newString
+                  : "";
 
-        // For bash sandbox memory errors, guide with fixed limits (no configure_sandbox)
-        if (
-          toolName === "execute_bash" &&
-          toolResult.resultType === "failure" &&
-          /out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
-            toolResult.error ?? "",
-          )
-        ) {
-          return {
-            additionalContext:
-              `The bash sandbox has fixed resource limits (64MB heap, 32MB scratch). ` +
-              `configure_sandbox does NOT affect execute_bash — it only controls the JavaScript sandbox. ` +
-              `To work around this, break the command into smaller pieces or use ` +
-              `register_handler with JavaScript for memory-intensive operations.`,
-          };
-        }
+            if (code) {
+              const importsFetch =
+                code.includes("host:fetch") || code.includes("fetchText");
+              const importsHtml = code.includes("ha:html");
+              const hasHtmlRegex =
+                /<\[?\^?>?\]+?>/.test(code) || // /<[^>]+>/g pattern
+                /<script/.test(code) || // <script tag stripping
+                /<style/.test(code) || // <style tag stripping
+                /\.replace\(.*<.*>/s.test(code); // .replace(/<.../
 
-        // For execution runtime errors, guide LLM to EDIT not regenerate
-        if (
-          toolName === "execute_javascript" &&
-          toolResult.resultType === "failure" &&
-          toolResult.error &&
-          !/out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
-            toolResult.error,
-          )
-        ) {
-          return {
-            additionalContext:
-              `TO FIX: Use get_handler_source to retrieve the existing code, ` +
-              `make a MINIMAL edit to fix the specific error, then register_handler. ` +
-              `Do NOT regenerate the entire handler from scratch — that wastes time ` +
-              `and may introduce new errors. Edit only the failing line.`,
-          };
-        }
+              if (importsFetch && hasHtmlRegex && !importsHtml) {
+                return {
+                  permissionDecision: "deny" as const,
+                  permissionDecisionReason:
+                    "BLOCKED: Your handler imports host:fetch and uses regex to strip HTML tags, " +
+                    "but does not import ha:html. You MUST use the native parseHtml() function instead of regex. " +
+                    "Fix: import { parseHtml } from 'ha:html'; then use: const { text, links } = parseHtml(html); " +
+                    "parseHtml() is a native Rust parser — faster and handles malformed HTML correctly.",
+                };
+              }
+            }
 
-        return undefined;
+            const parts: string[] = [];
+
+            // CRITICAL: Put the most important reminders FIRST — the LLM
+            // is more likely to follow instructions at the top.
+            parts.push(
+              "⚠️ BEFORE REGISTERING THIS HANDLER, VERIFY:",
+              "• Have you called module_info() for ALL modules you're importing?",
+            );
+
+            // Only warn about ha:html if fetch plugin is enabled AND allows HTML content
+            const fetchPlugin = pluginManager.getPlugin("fetch");
+            if (fetchPlugin?.state === "enabled") {
+              const allowedTypes = fetchPlugin.config.allowedContentTypes;
+              const htmlAllowed =
+                Array.isArray(allowedTypes) &&
+                allowedTypes.some(
+                  (t: unknown) =>
+                    typeof t === "string" && t.includes("text/html"),
+                );
+              if (htmlAllowed) {
+                parts.push(
+                  "• If you import host:fetch and handle HTML: you MUST import { parseHtml } from 'ha:html'",
+                  "  Do NOT use regex to strip HTML tags — parseHtml() is faster and more correct.",
+                );
+              }
+            }
+
+            parts.push(
+              "• For text output: use write_output(path, content) — no handler needed.",
+            );
+
+            // Re-inject full task guidance below the critical reminders
+            if (state.lastGuidance) {
+              parts.push("", state.lastGuidance);
+            }
+
+            return {
+              permissionDecision: "allow" as const,
+              additionalContext: parts.join("\n"),
+            };
+          }
+
+          return { permissionDecision: "allow" as const };
+        },
+        // Pre-process user prompts — auto-invoke suggest_approach,
+        // inject guidance + current resource state as additional context.
+        // Guidance is stored in state.lastGuidance and re-injected on
+        // every turn so it survives compaction.
+        onUserPromptSubmitted: async (input: { prompt: string }) => {
+          // Track turn count
+          state.totalTurns++;
+
+          // Capture prompt and reset per-prompt tracking flags
+          state.currentUserPrompt = input.prompt;
+          state.hasCalledListModules = false;
+
+          // Slash commands that queue a synthetic prompt (e.g. /save-skill)
+          // set state.skipNextAutoSuggest so the auto-suggest pass doesn't
+          // match unrelated skills on scaffolding terms like "MCP" or
+          // "SKILL.md".  Consume the flag before the suggest pass below.
+          const skipAutoSuggest = state.skipNextAutoSuggest;
+          state.skipNextAutoSuggest = false;
+
+          // Auto-invoke suggest_approach for non-trivial prompts
+          const isNonTrivial = input.prompt.length > 25;
+          if (isNonTrivial && !skipAutoSuggest) {
+            const result = runSuggestApproach(
+              input.prompt,
+              state.preLoadedSkills,
+              [
+                { dir: join(CONTENT_ROOT, "skills"), source: "system" },
+                { dir: getUserSkillsDir(), source: "user" },
+              ],
+              join(CONTENT_ROOT, "patterns"),
+              debugLog,
+            );
+
+            // Enrich with MCP server availability from the running manager
+            if (result.guidance.requiredMcp.length > 0) {
+              if (mcpManager) {
+                const servers = mcpManager.listServers();
+                const serverMap = new Map(servers.map((s) => [s.name, s]));
+                for (const name of result.guidance.requiredMcp) {
+                  const conn = serverMap.get(name);
+                  const status: MCPServerStatus = conn
+                    ? {
+                        name,
+                        configured: true,
+                        state: conn.state,
+                        toolCount: conn.tools.length,
+                        lastError: conn.lastError,
+                      }
+                    : { name, configured: false };
+                  result.guidance.mcpStatus.push(status);
+                }
+              } else {
+                // No MCP manager — mark all required servers as unconfigured
+                for (const name of result.guidance.requiredMcp) {
+                  result.guidance.mcpStatus.push({ name, configured: false });
+                }
+              }
+              // Re-format guidance now that mcpStatus is populated
+              result.formatted = formatGuidance(result.guidance);
+            }
+
+            state.lastGuidance = result.formatted;
+
+            // UI feedback — one-liner so the user knows what matched
+            if (result.matchedSkills.length > 0) {
+              console.error(
+                `  ${C.ok("🎯")} Matched: ${result.matchedSkills.join(", ")} → profile: ${result.profile}`,
+              );
+            } else {
+              console.error(
+                `  ${C.dim("📋 No skill match — using generic guidance")}`,
+              );
+            }
+
+            debugLog(
+              `runSuggestApproach: prompt=${JSON.stringify(input.prompt.slice(0, 80))} ` +
+                `matched=[${result.matchedSkills.join(",")}] ` +
+                `profile=${result.profile} ` +
+                `modules=${result.guidance.modules.length} ` +
+                `preLoaded=${state.preLoadedSkills.length > 0}`,
+            );
+          } else if (state.lastGuidance) {
+            // Re-injection of existing guidance on subsequent turns
+            debugLog(
+              `Re-injecting lastGuidance (${state.lastGuidance.length} chars)`,
+            );
+          }
+
+          const bufSizes = sandbox.getEffectiveBufferSizes();
+          const memSizes = sandbox.getEffectiveMemorySizes();
+          const enabledPlugins = pluginManager.getEnabledPlugins();
+
+          const contextParts: string[] = [
+            `Current limits: heap=${memSizes.heapMb}MB, ` +
+              `cpu=${state.cpuTimeoutOverride ?? sandbox.config.cpuTimeoutMs}ms`,
+            `Buffers: in=${bufSizes.inputKb}KB, out=${bufSizes.outputKb}KB`,
+          ];
+          if (state.reasoningEffort) {
+            contextParts.push(`Reasoning effort: ${state.reasoningEffort}`);
+          }
+          if (enabledPlugins.length > 0) {
+            contextParts.push(
+              `Active plugins: ${enabledPlugins.map((p) => p.manifest.name).join(", ")}`,
+            );
+          }
+
+          // Inject guidance (auto-generated or re-injected from previous turn)
+          if (state.lastGuidance) {
+            contextParts.push(state.lastGuidance);
+          }
+
+          return { additionalContext: contextParts.join("\n") };
+        },
+        // Structured error recovery — retry transient failures,
+        // surface human-readable messages for memory errors, and
+        // abort cleanly on system errors.
+        onErrorOccurred: createErrorHandler(
+          () => state.heapOverride ?? sandbox.config.heapSizeMb,
+        ),
+        // Enrich tool results with additional context for the LLM.
+        // This is the SDK-blessed way to inject agent-level knowledge
+        // (resource limits, active config) alongside raw tool output
+        // without hacking the tool response JSON.
+        onPostToolUse: async (input: {
+          toolName: string;
+          toolResult: { resultType: string; error?: string };
+        }) => {
+          const { toolName, toolResult } = input;
+
+          // ── Session learning tracking ────────────────────────────
+          // Capture lightweight per-tool history for /save-skill to
+          // mine when authoring SKILL.md.  Bounded FIFO so memory
+          // stays flat over long sessions.
+          const success = toolResult.resultType !== "failure";
+          const errorSummary =
+            !success && toolResult.error
+              ? toolResult.error.split("\n")[0].slice(0, 200)
+              : undefined;
+          state.toolCallHistory.push({
+            tool: toolName,
+            success,
+            errorSummary,
+            timestamp: Date.now(),
+          });
+          if (state.toolCallHistory.length > MAX_TOOL_HISTORY) {
+            state.toolCallHistory.splice(
+              0,
+              state.toolCallHistory.length - MAX_TOOL_HISTORY,
+            );
+          }
+          // Top-level MCP tool fallback: when an SDK ever surfaces a
+          // tool as `mcp__<server>__<tool>` we still count the server.
+          // The primary tracking path is the MCP plugin-adapter's onCall
+          // observer (wired in syncPluginsToSandbox above) which catches
+          // calls made via `host:mcp-<name>` imports too.
+          if (success && toolName.startsWith("mcp__")) {
+            const server = toolName.split("__")[1];
+            if (server) state.mcpServersUsed.add(server);
+          }
+
+          // For sandbox memory errors, tell the LLM about the current
+          // heap size and how to suggest an increase to the user.
+          if (
+            toolName === "execute_javascript" &&
+            toolResult.resultType === "failure" &&
+            /out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
+              toolResult.error ?? "",
+            )
+          ) {
+            const heapMb = state.heapOverride ?? sandbox.config.heapSizeMb;
+            const scratchMb =
+              state.scratchOverride ?? sandbox.config.scratchSizeMb;
+            return {
+              additionalContext:
+                `Current heap: ${heapMb}MB, scratch: ${scratchMb}MB. ` +
+                `IMPORTANT: "Out of physical memory" or "Guest aborted: 13" means SCRATCH is too low, NOT heap. ` +
+                `Call configure_sandbox({ scratch: ${scratchMb * 2} }) to double scratch memory. ` +
+                `For "malloc failed" or general OOM, call configure_sandbox({ heap: ${heapMb * 2} }). ` +
+                `For "buffer" errors, increase inputBuffer or outputBuffer.`,
+            };
+          }
+
+          // For bash sandbox memory errors, guide with fixed limits (no configure_sandbox)
+          if (
+            toolName === "execute_bash" &&
+            toolResult.resultType === "failure" &&
+            /out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
+              toolResult.error ?? "",
+            )
+          ) {
+            return {
+              additionalContext:
+                `The bash sandbox has fixed resource limits (64MB heap, 32MB scratch). ` +
+                `configure_sandbox does NOT affect execute_bash — it only controls the JavaScript sandbox. ` +
+                `To work around this, break the command into smaller pieces or use ` +
+                `register_handler with JavaScript for memory-intensive operations.`,
+            };
+          }
+
+          // For execution runtime errors, guide LLM to EDIT not regenerate
+          if (
+            toolName === "execute_javascript" &&
+            toolResult.resultType === "failure" &&
+            toolResult.error &&
+            !/out of memory|out of physical memory|heap|stack overflow|guest aborted/i.test(
+              toolResult.error,
+            )
+          ) {
+            return {
+              additionalContext:
+                `TO FIX: Use get_handler_source to retrieve the existing code, ` +
+                `make a MINIMAL edit to fix the specific error, then register_handler. ` +
+                `Do NOT regenerate the entire handler from scratch — that wastes time ` +
+                `and may introduce new errors. Edit only the failing line.`,
+            };
+          }
+
+          return undefined;
+        },
       },
     },
-    streaming: true,
+    events: { streaming: true },
     // Reasoning effort — only included when the user explicitly sets
     // a level via /reasoning <low|medium|high|xhigh>. Without this,
     // the model uses its own default.
     ...(state.reasoningEffort
-      ? { reasoningEffort: state.reasoningEffort }
+      ? { inference: { reasoningEffort: state.reasoningEffort } }
       : {}),
     // Infinite sessions — automatic context compaction when the
     // context window fills up. The SDK summarises old context in
     // the background so the conversation can continue indefinitely.
-    infiniteSessions: {
-      enabled: true,
-      backgroundCompactionThreshold: 0.8,
-      bufferExhaustionThreshold: 0.95,
+    state: {
+      infiniteSessions: {
+        enabled: true,
+        backgroundCompactionThreshold: 0.8,
+        bufferExhaustionThreshold: 0.95,
+      },
     },
   };
 }
@@ -6720,7 +6740,7 @@ async function processMessage(
 /**
  * Format a model list for display. Used by --list-models and /models.
  */
-function formatModelList(models: ModelInfo[], current?: string): string {
+function formatModelList(models: Model[], current?: string): string {
   const lines: string[] = [
     `  ${C.label("🤖 Available models")} (${models.length}):`,
   ];
@@ -6822,25 +6842,49 @@ async function main(): Promise<void> {
   // The client spawns the Copilot CLI server process. The session
   // maintains conversation state, tools, and event handlers.
   //
-  // ⚠️  @github/copilot-sdk is in Technical Preview — the session
-  //     API may evolve. See the SDK changelog for migration guidance.
+  // ⚠️  @microsoft/copilot-sdk v2 uses explicit runtime ownership; keep
+  //     spawned stdio so an SDK runtime crash does not terminate HyperAgent.
 
-  const client = new CopilotClient();
+  const client = new CopilotClient({
+    mode: "coding-agent",
+    runtime: RuntimeConnection.forSpawnedStdio(),
+  });
   state.copilotClient = client;
+
+  if (cli.checkSdkRuntime) {
+    try {
+      await client.start();
+      await client.ping();
+      console.log("Copilot SDK runtime ready");
+    } finally {
+      try {
+        await client.stop();
+      } finally {
+        state.copilotClient = null;
+        await shutdownNativeResources();
+      }
+    }
+    return;
+  }
 
   // ── --list-models: print models and exit ─────────────────────
   if (cli.listModels) {
-    await client.start();
     try {
+      await client.start();
       const models = await client.listModels();
       state.cachedModels = models;
       console.log(formatModelList(models, state.currentModel));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`${C.err("❌ Failed to list models:")} ${msg}`);
-      process.exit(1);
+      process.exitCode = 1;
     } finally {
-      await client.stop();
+      try {
+        await client.stop();
+      } finally {
+        state.copilotClient = null;
+        await shutdownNativeResources();
+      }
     }
     return;
   }
@@ -7451,12 +7495,7 @@ async function main(): Promise<void> {
 
     // Shutdown native addons before exit to prevent SIGSEGV from
     // Rust TLS destructors racing with Node's exit handlers.
-    await shutdownAnalysisGuest();
-
-    // Release the bash sandbox before exit — its Hyperlight VM
-    // destructor can SIGILL if it races with Node's exit handlers.
-    bashSandbox = null;
-    bashRunnerRegistered = false;
+    await shutdownNativeResources();
 
     // Exit cleanly so the process doesn't linger after /exit.
     // Without this the event loop stays alive (readline, timers)
@@ -7522,17 +7561,13 @@ process.on("SIGINT", async () => {
 
   // Shutdown native addons before exit to prevent SIGSEGV from
   // Rust TLS destructors racing with Node's exit handlers.
-  await shutdownAnalysisGuest();
-
-  // Release the bash sandbox before exit — its Hyperlight VM
-  // destructor can SIGILL if it races with Node's exit handlers.
-  bashSandbox = null;
-  bashRunnerRegistered = false;
+  await shutdownNativeResources();
 
   process.exit(0);
 });
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Fatal error:", err);
+  await shutdownNativeResources();
   process.exit(1);
 });

@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────
 
 import type { Interface as ReadlineInterface } from "node:readline/promises";
-import type { CopilotSession, ModelInfo } from "@github/copilot-sdk";
+import type { CopilotSession, Model } from "@microsoft/copilot-sdk";
 import type { WriteStream } from "node:fs";
 import { createWriteStream, mkdirSync, existsSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -100,7 +100,7 @@ export interface SlashCommandDeps {
   debugStream: WriteStream | null;
   setDebugStream: (stream: WriteStream) => void;
   LOGS_DIR: string;
-  formatModelList: (models: ModelInfo[], current?: string) => string;
+  formatModelList: (models: Model[], current?: string) => string;
   buildSessionConfig: () => Record<string, unknown>;
   registerEventHandler: (session: CopilotSession) => void;
   /** Drain buffered paste lines and warn user before critical prompts. */

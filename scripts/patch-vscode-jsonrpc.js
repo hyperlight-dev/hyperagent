@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Patches vscode-jsonrpc to add exports field for ESM compatibility.
-// Required because @github/copilot-sdk imports "vscode-jsonrpc/node"
+// Required because @microsoft/copilot-sdk imports "vscode-jsonrpc/node"
 // without .js extension, which doesn't resolve in ESM without exports.
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -14,7 +14,7 @@ const locations = [
   join(__dirname, "../node_modules/vscode-jsonrpc/package.json"),
   join(
     __dirname,
-    "../node_modules/@github/copilot-sdk/node_modules/vscode-jsonrpc/package.json",
+    "../node_modules/@microsoft/copilot-sdk/node_modules/vscode-jsonrpc/package.json",
   ),
 ];
 

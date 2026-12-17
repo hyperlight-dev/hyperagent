@@ -4,7 +4,7 @@
   "author": "system",
   "mutable": false,
   "type": "script",
-  "sourceHash": "sha256:df2a64cae28012c6",
+  "sourceHash": "sha256:95f80d8191d23574",
   "hints": {
     "overview": "Pure-JS bash interpreter for the sandbox. Used internally by the execute_bash tool — not intended for direct import in handlers."
   }

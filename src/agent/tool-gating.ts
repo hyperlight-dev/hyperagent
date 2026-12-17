@@ -2,8 +2,8 @@
 //
 // The SDK registers a zoo of built-in tools (bash, grep, edit, view,
 // write_bash, read_bash, sql…). We use the hooks.onPreToolUse hook
-// (from the README) to deny everything except our sandboxed tool and
-// the protocol tool the model needs to signal intent.
+// (from the README) to deny everything except our sandboxed tools and
+// safe SDK tools such as ask_user and skill.
 //
 // Everything not on this list gets denied before execution.
 //
@@ -33,14 +33,13 @@ export const ALLOWED_TOOLS = new Set<string>([
   "write_output", // Write text content directly to fs-write base directory
   "read_input", // Read text content directly from fs-read base directory
   "read_output", // Read content from a previously written output
-  "report_intent", // SDK protocol — the model uses this to signal intent
   "ask_user", // SDK protocol — structured questions to the user
   "list_mcp_servers", // List configured MCP servers + status
   "mcp_server_info", // Detailed MCP server info + tool schemas
   "mcp_tool_info", // Focused MCP tool schema lookup
   "manage_mcp", // Connect/disconnect MCP servers
   // ── SDK built-in tools we rely on ───────────────────────────────
-  // The SDK exposes a "skill" tool when `skillDirectories` is set; the
+  // The SDK exposes a "skill" tool when `skills.directories` is set; the
   // model calls it with `{ skill: "<name>" }` to load the matching
   // SKILL.md body into the conversation. Without this entry our
   // onPreToolUse gate would block /<name> invocations and the model

@@ -1,6 +1,6 @@
 # HyperAgent
 
-HyperAgent is a sandboxed code-acting AI agent runtime: it writes JavaScript handlers, validates them, and runs them inside hardware-isolated [Hyperlight](https://github.com/hyperlight-dev/hyperlight) micro-VMs using the [GitHub Copilot SDK](https://github.com/github/copilot-sdk).
+HyperAgent is a sandboxed code-acting AI agent runtime: it writes JavaScript handlers, validates them, and runs them inside hardware-isolated [Hyperlight](https://github.com/hyperlight-dev/hyperlight) micro-VMs using the [Microsoft Copilot SDK](https://github.com/microsoft/copilot-sdk).
 
 It is built for useful, bounded work: data analysis, document generation, API workflows, secure file output, and tool use through plugins and MCP servers. The model can write code, but the code runs in a sandbox with no direct filesystem, shell, or network access unless you explicitly enable narrowly scoped host capabilities.
 

@@ -10,7 +10,7 @@ Hyperagent implements defense-in-depth security through multiple layers. No sing
 
 ### Layer 1: Tool Gating
 
-The Copilot SDK provides built-in tools (bash, edit, grep, read, write) that would allow arbitrary code execution. Hyperagent blocks most of them, allowing only safe tools like `ask_user` (for user interaction) and `report_intent` (protocol).
+The Copilot SDK provides built-in tools (bash, edit, grep, read, write) that would allow arbitrary code execution. Hyperagent blocks most of them, allowing safe tools like `ask_user` (for user interaction) and `skill` (skill loading). Intent is emitted as an `assistant.intent` event, not a tool.
 
 Hyperagent provides its own `execute_bash` tool — a pure-JS bash interpreter (just-bash) running **inside** the Hyperlight sandbox. This is NOT the SDK's bash tool and does NOT have host shell access. It supports ~50 common commands (ls, grep, jq, curl, sed, awk, etc.) with the same isolation guarantees as `execute_javascript`.
 
