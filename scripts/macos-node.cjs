@@ -1,4 +1,4 @@
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const {
   chmodSync,
@@ -78,4 +78,42 @@ function ensureMacosNode({
   return binary;
 }
 
-module.exports = { ensureMacosNode, hasEntitlement };
+function runSignedNode(binary, args, target = process) {
+  const child = spawn(binary, args, { stdio: "inherit" });
+  const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
+  const handlers = new Map();
+  for (const signal of signals) {
+    const handler = () => {
+      if (child.pid) child.kill(signal);
+    };
+    handlers.set(signal, handler);
+    target.on(signal, handler);
+  }
+  const cleanup = () => {
+    for (const [signal, handler] of handlers)
+      target.removeListener(signal, handler);
+  };
+  child.once("error", (error) => {
+    cleanup();
+    console.error(error.message);
+    target.exit(1);
+  });
+  child.once("exit", (code, signal) => {
+    cleanup();
+    if (signal) {
+      const exitCodes = {
+        SIGHUP: 129,
+        SIGINT: 130,
+        SIGQUIT: 131,
+        SIGTERM: 143,
+      };
+      target.kill(target.pid, signal);
+      target.exit(exitCodes[signal] ?? 1);
+    } else {
+      target.exit(code ?? 1);
+    }
+  });
+  return child;
+}
+
+module.exports = { ensureMacosNode, hasEntitlement, runSignedNode };

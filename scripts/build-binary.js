@@ -480,19 +480,16 @@ exec node --no-warnings "\${SCRIPT_DIR}/../lib/hyperagent-launcher.cjs" "$@"
 // The actual launcher logic in CommonJS
 const launcherCjs = `// HyperAgent Launcher - resolves native addons from lib/ directory
 const { dirname, join } = require('node:path');
-const { spawnSync } = require('node:child_process');
 const Module = require('node:module');
 
 const LIB_DIR = __dirname;
 const args = process.argv.slice(2);
 if (process.platform === 'darwin' && process.arch === 'arm64' && !require(join(LIB_DIR, 'cli-parser.cjs')).getCliEarlyExit(args)) {
-  const { ensureMacosNode } = require(join(LIB_DIR, 'scripts', 'macos-node.cjs'));
+  const { ensureMacosNode, runSignedNode } = require(join(LIB_DIR, 'scripts', 'macos-node.cjs'));
   const signedNode = ensureMacosNode();
   if (signedNode) {
-    const result = spawnSync(signedNode, [...process.execArgv, __filename, ...args], { stdio: 'inherit' });
-    if (result.error) { console.error(result.error.message); process.exit(1); }
-    if (result.signal) { process.kill(process.pid, result.signal); }
-    process.exit(result.status ?? 1);
+    runSignedNode(signedNode, [...process.execArgv, __filename, ...args]);
+    return;
   }
 }
 
