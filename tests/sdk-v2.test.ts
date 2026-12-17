@@ -62,6 +62,17 @@ describe("Microsoft Copilot SDK v2 integration", () => {
     expect(usage).toContain("`llm_thought`");
   });
 
+  it("cleans native resources in SDK-only early exits", () => {
+    const index = read("src/agent/index.ts");
+    expect(index).toMatch(/async function shutdownNativeResources\(\)/);
+    expect(index).toMatch(
+      /if \(cli\.checkSdkRuntime\)[\s\S]*?await shutdownNativeResources\(\);[\s\S]*?if \(cli\.listModels\)/,
+    );
+    expect(index).toMatch(
+      /if \(cli\.listModels\)[\s\S]*?await shutdownNativeResources\(\);/,
+    );
+  });
+
   it("embeds the matching runtime by default and opts out only for npm packaging", () => {
     const build = read("scripts/build-binary.js");
     expect(build).toMatch(

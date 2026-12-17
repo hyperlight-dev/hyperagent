@@ -2672,6 +2672,15 @@ let bashRunnerRegistered = false;
  */
 let bashSandbox: ReturnType<typeof createSandboxTool> | null = null;
 
+async function shutdownNativeResources(): Promise<void> {
+  try {
+    await shutdownAnalysisGuest();
+  } finally {
+    bashSandbox = null;
+    bashRunnerRegistered = false;
+  }
+}
+
 /**
  * Create (or return existing) dedicated bash sandbox.
  * Only loads ha:bash module — no pptx, pdf, xlsx overhead.
@@ -6843,29 +6852,39 @@ async function main(): Promise<void> {
   state.copilotClient = client;
 
   if (cli.checkSdkRuntime) {
-    await client.start();
     try {
+      await client.start();
       await client.ping();
       console.log("Copilot SDK runtime ready");
     } finally {
-      await client.stop();
+      try {
+        await client.stop();
+      } finally {
+        state.copilotClient = null;
+        await shutdownNativeResources();
+      }
     }
     return;
   }
 
   // ── --list-models: print models and exit ─────────────────────
   if (cli.listModels) {
-    await client.start();
     try {
+      await client.start();
       const models = await client.listModels();
       state.cachedModels = models;
       console.log(formatModelList(models, state.currentModel));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`${C.err("❌ Failed to list models:")} ${msg}`);
-      process.exit(1);
+      process.exitCode = 1;
     } finally {
-      await client.stop();
+      try {
+        await client.stop();
+      } finally {
+        state.copilotClient = null;
+        await shutdownNativeResources();
+      }
     }
     return;
   }
@@ -7476,12 +7495,7 @@ async function main(): Promise<void> {
 
     // Shutdown native addons before exit to prevent SIGSEGV from
     // Rust TLS destructors racing with Node's exit handlers.
-    await shutdownAnalysisGuest();
-
-    // Release the bash sandbox before exit — its Hyperlight VM
-    // destructor can SIGILL if it races with Node's exit handlers.
-    bashSandbox = null;
-    bashRunnerRegistered = false;
+    await shutdownNativeResources();
 
     // Exit cleanly so the process doesn't linger after /exit.
     // Without this the event loop stays alive (readline, timers)
@@ -7547,17 +7561,13 @@ process.on("SIGINT", async () => {
 
   // Shutdown native addons before exit to prevent SIGSEGV from
   // Rust TLS destructors racing with Node's exit handlers.
-  await shutdownAnalysisGuest();
-
-  // Release the bash sandbox before exit — its Hyperlight VM
-  // destructor can SIGILL if it races with Node's exit handlers.
-  bashSandbox = null;
-  bashRunnerRegistered = false;
+  await shutdownNativeResources();
 
   process.exit(0);
 });
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Fatal error:", err);
+  await shutdownNativeResources();
   process.exit(1);
 });
