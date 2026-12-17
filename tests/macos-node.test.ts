@@ -92,61 +92,69 @@ describe("macOS Node signing", () => {
     );
   });
 
-  it("forwards SIGTERM to the signed child and propagates its exit", async () => {
-    const helper = join(import.meta.dirname, "..", "scripts", "macos-node.cjs");
-    const childCode = `process.on("SIGTERM", () => { console.log("forwarded"); process.exit(42); }); console.log("ready:" + process.pid); setInterval(() => {}, 1000);`;
-    const parentCode = `const { runSignedNode } = require(${JSON.stringify(helper)}); runSignedNode(process.execPath, ["-e", ${JSON.stringify(childCode)}]);`;
-    const parent = spawn(process.execPath, ["-e", parentCode], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    parent.stdout!.on("data", (data) => {
-      stdout += data;
-    });
-    parent.stderr!.on("data", (data) => {
-      stderr += data;
-    });
-    const exited = new Promise<{
-      code: number | null;
-      signal: NodeJS.Signals | null;
-    }>((resolve, reject) => {
-      parent.once("error", reject);
-      parent.once("exit", (code, signal) => resolve({ code, signal }));
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error(`child did not become ready: ${stderr}`)),
-          5000,
-        );
-        parent.stdout!.on("data", () => {
-          if (stdout.includes("ready:")) {
-            clearTimeout(timeout);
-            resolve();
-          }
-        });
-        parent.once("exit", () => {
-          clearTimeout(timeout);
-          reject(new Error(`parent exited early: ${stderr}`));
-        });
+  it.skipIf(process.platform === "win32")(
+    "forwards SIGTERM to the signed child and propagates its exit",
+    async () => {
+      const helper = join(
+        import.meta.dirname,
+        "..",
+        "scripts",
+        "macos-node.cjs",
+      );
+      const childCode = `process.on("SIGTERM", () => { console.log("forwarded"); process.exit(42); }); console.log("ready:" + process.pid); setInterval(() => {}, 1000);`;
+      const parentCode = `const { runSignedNode } = require(${JSON.stringify(helper)}); runSignedNode(process.execPath, ["-e", ${JSON.stringify(childCode)}]);`;
+      const parent = spawn(process.execPath, ["-e", parentCode], {
+        stdio: ["ignore", "pipe", "pipe"],
       });
-      expect(parent.kill("SIGTERM")).toBe(true);
-      expect(await exited).toEqual({ code: 42, signal: null });
-      expect(stdout).toContain("forwarded");
-    } finally {
-      const childPid = Number(stdout.match(/ready:(\d+)/)?.[1]);
-      if (childPid) {
-        try {
-          process.kill(childPid, "SIGKILL");
-        } catch {
-          /* already exited */
+      let stdout = "";
+      let stderr = "";
+      parent.stdout!.on("data", (data) => {
+        stdout += data;
+      });
+      parent.stderr!.on("data", (data) => {
+        stderr += data;
+      });
+      const exited = new Promise<{
+        code: number | null;
+        signal: NodeJS.Signals | null;
+      }>((resolve, reject) => {
+        parent.once("error", reject);
+        parent.once("exit", (code, signal) => resolve({ code, signal }));
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error(`child did not become ready: ${stderr}`)),
+            5000,
+          );
+          parent.stdout!.on("data", () => {
+            if (stdout.includes("ready:")) {
+              clearTimeout(timeout);
+              resolve();
+            }
+          });
+          parent.once("exit", () => {
+            clearTimeout(timeout);
+            reject(new Error(`parent exited early: ${stderr}`));
+          });
+        });
+        expect(parent.kill("SIGTERM")).toBe(true);
+        expect(await exited).toEqual({ code: 42, signal: null });
+        expect(stdout).toContain("forwarded");
+      } finally {
+        const childPid = Number(stdout.match(/ready:(\d+)/)?.[1]);
+        if (childPid) {
+          try {
+            process.kill(childPid, "SIGKILL");
+          } catch {
+            /* already exited */
+          }
         }
+        if (parent.exitCode === null && parent.signalCode === null)
+          parent.kill("SIGKILL");
       }
-      if (parent.exitCode === null && parent.signalCode === null)
-        parent.kill("SIGKILL");
-    }
-  });
+    },
+  );
 
   it("does nothing outside Apple Silicon", () => {
     const { dir, execPath, entitlements } = fixture();
