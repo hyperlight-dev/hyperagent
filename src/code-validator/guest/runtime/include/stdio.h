@@ -15,7 +15,7 @@ limitations under the License.
 */
 #pragma once
 
-// picolibc (via cargo-hyperlight 0.1.12's sysroot) provides the full stdio API
+// picolibc (via cargo-hyperlight's sysroot) provides the full stdio API
 // for the hyperlight guest target — printf/fprintf/fputc/putchar/fflush/stdout
 // are all present. The older sysroot lacked them, which the removed macros
 // bridged. Keep this as a thin passthrough so `#include <stdio.h>` still works.

@@ -83,7 +83,7 @@ ensure-hyperlight-src:
 # Cross-platform (Linux/macOS/Windows) — no bash required.
 [private]
 ensure-tools:
-    cargo install cargo-hyperlight --locked --version 0.1.15
+    cargo install cargo-hyperlight --locked --version 0.1.16
     rustup toolchain install 1.90 --component clippy --component rustfmt --component llvm-tools --component rust-src --no-self-update
     rustup toolchain install 1.99.1 --component clippy --component rustfmt --no-self-update
 
