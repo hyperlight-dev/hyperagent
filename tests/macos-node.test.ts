@@ -59,6 +59,8 @@ describe("macOS Node signing", () => {
     );
     expect(build).toContain('"macos-node.cjs", "macos-entitlements.plist"');
     expect(build).toContain("const signedNode = ensureMacosNode();");
+    expect(build).toContain("getCliEarlyExit(args)");
+    expect(build).toContain('"cli-parser.cjs"');
     const publish = readFileSync(
       join(import.meta.dirname, "..", ".github", "workflows", "publish.yml"),
       "utf8",
@@ -70,6 +72,8 @@ describe("macOS Node signing", () => {
     expect(publish).toContain('"$PACKAGE/dist/bin/hyperagent" --version');
     expect(publish).toContain('shasum -a 1 "$TMP"');
     expect(publish).toContain('if [ "$FOUND" = "$EXPECTED" ]; then');
+    expect(publish).toContain("runs-on: ubuntu-latest\n    steps:");
+    expect(publish).toContain("name: Build and push Docker image");
     const smoke = readFileSync(
       join(import.meta.dirname, "..", "scripts", "test-macos-launcher.js"),
       "utf8",

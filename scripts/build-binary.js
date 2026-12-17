@@ -155,6 +155,15 @@ try {
     ...(isRelease ? { minify: true, treeShaking: true } : {}),
     ...(!isRelease ? { keepNames: true, sourcemap: "inline" } : {}),
   });
+  await esbuild.build({
+    entryPoints: [join(ROOT, "src/agent/cli-parser.ts")],
+    bundle: true,
+    platform: "node",
+    target: "node22",
+    format: "cjs",
+    outfile: join(LIB_DIR, "cli-parser.cjs"),
+    ...(isRelease ? { minify: true, treeShaking: true } : {}),
+  });
 } catch (e) {
   console.error("❌ esbuild bundling failed:", e.message);
   process.exit(1);
@@ -476,7 +485,7 @@ const Module = require('node:module');
 
 const LIB_DIR = __dirname;
 const args = process.argv.slice(2);
-if (process.platform === 'darwin' && process.arch === 'arm64' && !args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))) {
+if (process.platform === 'darwin' && process.arch === 'arm64' && !require(join(LIB_DIR, 'cli-parser.cjs')).getCliEarlyExit(args)) {
   const { ensureMacosNode } = require(join(LIB_DIR, 'scripts', 'macos-node.cjs'));
   const signedNode = ensureMacosNode();
   if (signedNode) {
