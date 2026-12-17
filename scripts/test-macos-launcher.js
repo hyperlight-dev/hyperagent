@@ -14,7 +14,8 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const packageArg = process.argv.indexOf("--package-root");
 const packageRoot =
   packageArg < 0 ? root : resolve(process.argv[packageArg + 1]);
-const launcher = join(packageRoot, "dist", "bin", "hyperagent");
+const publicBin = join(packageRoot, "dist", "bin", "hyperagent");
+const launcher = join(packageRoot, "dist", "lib", "hyperagent-launcher.cjs");
 const temp = mkdtempSync(join(tmpdir(), "hyperagent-macos-launcher-"));
 const home = join(temp, "home");
 const unsigned = join(temp, "unsigned-node");
@@ -54,6 +55,8 @@ try {
   if (entitled(unsigned))
     run("/usr/bin/codesign", ["--remove-signature", unsigned]);
   assert.equal(entitled(unsigned), false);
+  const publicVersion = run(publicBin, ["--version"], { env });
+  assert.match(publicVersion.stdout, /\d+\.\d+\.\d+/);
 
   const first = run(unsigned, [launcher, "--check-sdk-runtime"], { env });
   assert.match(first.stdout, /Copilot SDK runtime ready/);

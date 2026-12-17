@@ -59,6 +59,20 @@ describe("macOS Node signing", () => {
     expect(publish).toContain(
       "node scripts/test-macos-launcher.js --package-root",
     );
+    expect(publish).toContain('"$PACKAGE/dist/bin/hyperagent" --version');
+    expect(publish).toContain('shasum -a 1 "$TMP"');
+    expect(publish).toContain('if [ "$FOUND" = "$EXPECTED" ]; then');
+    const smoke = readFileSync(
+      join(import.meta.dirname, "..", "scripts", "test-macos-launcher.js"),
+      "utf8",
+    );
+    expect(smoke).toContain(
+      'join(packageRoot, "dist", "lib", "hyperagent-launcher.cjs")',
+    );
+    expect(smoke).toContain('run(publicBin, ["--version"], { env })');
+    expect(smoke).toContain(
+      'run(unsigned, [launcher, "--check-sdk-runtime"], { env })',
+    );
   });
 
   it("does nothing outside Apple Silicon", () => {
