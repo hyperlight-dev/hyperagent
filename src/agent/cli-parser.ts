@@ -240,7 +240,7 @@ export function parseCliArgs(
   argv: string[] = process.argv.slice(2),
 ): CliConfig {
   const config: CliConfig = {
-    model: process.env.COPILOT_MODEL || "claude-opus-4.6",
+    model: process.env.COPILOT_MODEL || "claude-opus-5.5",
     cpuTimeout: process.env.HYPERLIGHT_CPU_TIMEOUT_MS || "1000",
     wallTimeout: process.env.HYPERLIGHT_WALL_TIMEOUT_MS || "5000",
     sendTimeout: process.env.HYPERAGENT_SEND_TIMEOUT_MS || "300000",

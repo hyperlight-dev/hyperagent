@@ -6,7 +6,7 @@ Complete reference for HyperAgent configuration, features, and commands.
 
 | Flag                       | Description                                                    |
 | -------------------------- | -------------------------------------------------------------- |
-| `--model <name>`              | LLM model (default: `claude-opus-4.6`)                                              |
+| `--model <name>`              | LLM model (default: `claude-opus-5.5`)                                              |
 | `--cpu-timeout <ms>`          | CPU time limit per JS execution (default: 1000)                                     |
 | `--wall-timeout <ms>`         | Wall-clock backstop per execution (default: 5000)                                   |
 | `--send-timeout <ms>`         | Agent inactivity timeout (default: 300000)                                          |
@@ -40,7 +40,7 @@ All configuration is also available via environment variables (overridden by CLI
 
 | Variable                            | Default           | Description                                                      |
 | ----------------------------------- | ----------------- | ---------------------------------------------------------------- |
-| `COPILOT_MODEL`                     | `claude-opus-4.6` | Model name for the Copilot SDK session                           |
+| `COPILOT_MODEL`                     | `claude-opus-5.5` | Model name for the Copilot SDK session                           |
 | `HYPERLIGHT_CPU_TIMEOUT_MS`         | `1000`            | Max CPU time per JS execution (ms)                               |
 | `HYPERLIGHT_WALL_TIMEOUT_MS`        | `5000`            | Max wall-clock time per execution (ms)                           |
 | `HYPERAGENT_SEND_TIMEOUT_MS`        | `300000`          | Agent inactivity timeout (ms)                                    |
@@ -71,7 +71,7 @@ All configuration is also available via environment variables (overridden by CLI
 Example:
 
 ```bash
-COPILOT_MODEL=gpt-5.1 HYPERLIGHT_CPU_TIMEOUT_MS=2000 hyperagent
+COPILOT_MODEL=gpt-5.3-codex HYPERLIGHT_CPU_TIMEOUT_MS=2000 hyperagent
 ```
 
 ## Slash Commands
@@ -257,15 +257,15 @@ history is preserved via the SDK's `resumeSession` API.
 ```
 You: /models
   🤖 Available models (17):
-     claude-opus-4.6 ← current 👁️🧠
-     gpt-5.1 👁️🧠
-     gpt-4.1 👁️
+     claude-opus-5.5 ← current 👁️🧠
+     claude-sonnet-5.5 👁️🧠
+     gpt-5.3-codex 👁️🧠
      ...
 
      👁️ = vision  🧠 = reasoning effort
 
-You: /model gpt-5.1
-  🔄 Model switched: claude-opus-4.6 → gpt-5.1
+You: /model gpt-5.3-codex
+  🔄 Model switched: claude-opus-5.5 → gpt-5.3-codex
      Conversation history preserved.
 ```
 
@@ -293,7 +293,7 @@ You: /sessions
 
 You: /resume a1b2
   ⏮️  Resumed session: a1b2c3d4e5f6…
-     Model: claude-opus-4.6
+     Model: claude-opus-5.5
 ```
 
 Resume from the CLI with `--resume` (latest session) or `--resume <id>`.

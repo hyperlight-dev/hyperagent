@@ -15,6 +15,7 @@ import { parseCliArgs } from "../src/agent/cli-parser.js";
 // Env vars that parseCliArgs consults at call-time. Snapshot and restore
 // around each test so the host environment can't leak into assertions.
 const ENV_KEYS = [
+  "COPILOT_MODEL",
   "HYPERAGENT_REASONING_EFFORT",
   "HYPERAGENT_VERBOSE",
   "HYPERAGENT_VERY_VERBOSE",
@@ -52,6 +53,25 @@ describe("parseCliArgs — breaking flag cleanup", () => {
 
     it("enables the auth-free SDK runtime smoke check", () => {
       expect(parseCliArgs(["--check-sdk-runtime"]).checkSdkRuntime).toBe(true);
+    });
+  });
+
+  // ── --model ──────────────────────────────────────────────────────
+  describe("--model", () => {
+    it("defaults to Claude Opus 5.5 when unset", () => {
+      expect(parseCliArgs([]).model).toBe("claude-opus-5.5");
+    });
+
+    it("reads COPILOT_MODEL when set", () => {
+      process.env.COPILOT_MODEL = "claude-sonnet-5.5";
+      expect(parseCliArgs([]).model).toBe("claude-sonnet-5.5");
+    });
+
+    it("lets --model override COPILOT_MODEL", () => {
+      process.env.COPILOT_MODEL = "claude-sonnet-5.5";
+      expect(parseCliArgs(["--model", "gpt-5.3-codex"]).model).toBe(
+        "gpt-5.3-codex",
+      );
     });
   });
 

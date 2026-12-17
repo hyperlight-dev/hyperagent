@@ -13,7 +13,7 @@
 //
 // Usage:
 //   npx hyperagent                              # Launch with defaults
-//   npx hyperagent --model claude-opus-4.6       # Use a specific model
+//   npx hyperagent --model claude-opus-5.5       # Use a specific model
 //   npx hyperagent --cpu-timeout 2000           # 2s CPU limit
 //   npx hyperagent --show-code                  # Log generated JS to file
 //   npx hyperagent --show-timing                # Log timing breakdown to file
