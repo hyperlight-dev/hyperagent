@@ -374,7 +374,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full development guide.
 hyperagent
 
 # Use a specific model
-hyperagent --model gpt-4.1
+hyperagent --model gpt-5.3-codex
 
 # Non-interactive mode
 hyperagent --prompt "Calculate the first 100 prime numbers" --auto-approve

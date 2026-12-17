@@ -233,7 +233,7 @@ const COMMANDS: readonly CommandEntry[] = Object.freeze([
     detail:
       "Changes the LLM model used for subsequent turns while\n" +
       "preserving conversation history.\n" +
-      "Example: /model gpt-4.1",
+      "Example: /model gpt-5.3-codex",
   },
   {
     completion: "/new",
