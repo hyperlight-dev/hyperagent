@@ -55,10 +55,28 @@ describe("Microsoft Copilot SDK v2 integration", () => {
     );
   });
 
-  it("embeds the matching runtime in Docker without forcing npm tarballs to include it", () => {
+  it("documents the Microsoft SDK and exposed interactive tools", () => {
+    expect(read("docs/HOW-IT-WORKS.md")).toContain("Microsoft Copilot SDK");
+    const usage = read("docs/USAGE.md");
+    expect(usage).toContain("`ask_user`");
+    expect(usage).toContain("`llm_thought`");
+  });
+
+  it("embeds the matching runtime by default and opts out only for npm packaging", () => {
     const build = read("scripts/build-binary.js");
-    expect(build).toContain("--bundle-copilot-runtime");
+    expect(build).toMatch(
+      /!process\.argv\.includes\(\s*"--no-bundle-copilot-runtime",?\s*\)/,
+    );
     expect(build).toContain("copilot-sdk-${copilotPlatform}-${process.arch}");
     expect(read("Dockerfile")).toContain("--bundle-copilot-runtime");
+    expect(read(".github/workflows/publish.yml")).toContain(
+      "--no-bundle-copilot-runtime",
+    );
+    expect(read(".github/workflows/pr-validate.yml")).toContain(
+      "node scripts/test-copilot-runtime.js",
+    );
+    expect(read("scripts/test-copilot-runtime.js")).toContain(
+      "--check-sdk-runtime",
+    );
   });
 });

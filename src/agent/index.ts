@@ -6842,6 +6842,17 @@ async function main(): Promise<void> {
   });
   state.copilotClient = client;
 
+  if (cli.checkSdkRuntime) {
+    await client.start();
+    try {
+      await client.ping();
+      console.log("Copilot SDK runtime ready");
+    } finally {
+      await client.stop();
+    }
+    return;
+  }
+
   // ── --list-models: print models and exit ─────────────────────
   if (cli.listModels) {
     await client.start();

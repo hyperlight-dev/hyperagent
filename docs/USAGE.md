@@ -143,6 +143,8 @@ is also blocked — `execute_bash` is Hyperagent's own sandboxed bash interprete
 | `manage_mcp`         | Connect or disconnect MCP servers                                    |
 | `sandbox_help`       | On-demand guidance: patterns, state, binary I/O, fetch, debugging    |
 | `skill`              | Load a selected SDK skill into the conversation                      |
+| `ask_user`           | Ask the user structured questions (free-form or multiple choice)     |
+| `llm_thought`        | _(tune mode only)_ Log structured reasoning for prompt engineering   |
 
 ## Profiles
 

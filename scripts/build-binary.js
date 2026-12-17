@@ -6,7 +6,7 @@
 // The result is a self-contained directory that can be added to PATH.
 //
 // Usage:
-//   node scripts/build-binary.js [--release] [--bundle-copilot-runtime]
+//   node scripts/build-binary.js [--release] [--no-bundle-copilot-runtime]
 //
 // Output:
 //   dist/bin/hyperagent       - Launcher script (add to PATH or symlink)
@@ -418,9 +418,11 @@ if (existsSync(copilotDst)) {
 }
 
 // The SDK resolves @microsoft/copilot-sdk-<platform> through Node module paths.
-// npm installs that optional dependency for published packages; Docker copies only
-// dist, so its build opts in to embedding the current platform runtime.
-const bundleCopilotRuntime = process.argv.includes("--bundle-copilot-runtime");
+// Standalone artifacts include it by default; npm packaging opts out because npm
+// installs the matching optional dependency for the consumer's platform.
+const bundleCopilotRuntime = !process.argv.includes(
+  "--no-bundle-copilot-runtime",
+);
 const copilotScope = join(LIB_DIR, "node_modules", "@microsoft");
 if (bundleCopilotRuntime) {
   const copilotPlatform =
@@ -440,6 +442,12 @@ if (bundleCopilotRuntime) {
     }
   }
 }
+
+// Copy highlight.js into standalone dist so the markdown renderer's CommonJS singleton resolves outside the checkout.
+copyDirRecursive(
+  join(ROOT, "node_modules", "highlight.js"),
+  join(LIB_DIR, "node_modules", "highlight.js"),
+);
 
 // ── Step 6: Create launcher script ─────────────────────────────────────
 console.log("📝 Creating launcher...");

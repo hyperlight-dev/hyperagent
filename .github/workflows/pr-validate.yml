@@ -146,6 +146,10 @@ jobs:
           node dist/lib/hyperagent-launcher.cjs --version
           node scripts/test-native-runtime.js --bundled
 
+      - name: Copilot SDK standalone runtime smoke test
+        if: matrix.platform.name == 'linux-kvm-x64' && matrix.config == 'release'
+        run: node scripts/test-copilot-runtime.js
+
       - name: Run tests
         run: npm test
 

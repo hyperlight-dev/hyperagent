@@ -272,10 +272,12 @@ The standalone distribution preserves Zod as a local dependency under
 `dist/lib/node_modules`: flattening its mixed ESM/CJS initialisation with the SDK
 can otherwise produce a launcher that bundles successfully but crashes at startup.
 CI checks both launcher startup and native execution from the bundled paths.
-The Microsoft Copilot SDK runtime is installed as an npm optional dependency for
-published packages. To copy a standalone `dist/` without its parent
-`node_modules`, add `--bundle-copilot-runtime`; Docker uses this option. It embeds
-only the current platform runtime, so normal npm packaging stays lean.
+The Microsoft Copilot SDK runtime is embedded by default, so `dist/` can be
+copied standalone. The npm packaging workflow passes `--no-bundle-copilot-runtime`
+only because npm installs the matching optional platform dependency for consumers.
+Docker keeps the default embedding because it copies only `dist/`. Run
+`node scripts/test-copilot-runtime.js` after building to verify SDK startup from a
+copy outside the checkout.
 
 ## Docker
 

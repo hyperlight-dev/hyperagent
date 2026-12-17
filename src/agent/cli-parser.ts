@@ -72,6 +72,7 @@ export interface CliConfig {
   markdown: boolean;
   transcript: boolean;
   listModels: boolean;
+  checkSdkRuntime: boolean;
   resumeSession: string;
   pluginsDir: string;
   debug: boolean;
@@ -168,6 +169,7 @@ Options:
                          Aliases: --md, --no-md
   --transcript           Record session transcript to ~/.hyperagent/logs/
   --list-models          List available models and exit
+  --check-sdk-runtime    Internal flag for runtime-only smoke checks
   --resume [id]          Resume previous session (last if no ID given)
   --plugins-dir <path>   Custom plugins directory (default: ./plugins)
   --debug                Enable debug logging to ~/.hyperagent/logs/
@@ -261,6 +263,7 @@ export function parseCliArgs(
     markdown: process.env.HYPERAGENT_MARKDOWN !== "0",
     transcript: process.env.HYPERAGENT_TRANSCRIPT === "1",
     listModels: process.env.HYPERAGENT_LIST_MODELS === "1",
+    checkSdkRuntime: false,
     resumeSession: process.env.HYPERAGENT_RESUME_SESSION || "",
     pluginsDir: process.env.HYPERAGENT_PLUGINS_DIR || "",
     debug: process.env.HYPERAGENT_DEBUG === "1",
@@ -369,6 +372,9 @@ export function parseCliArgs(
         break;
       case "--list-models":
         config.listModels = true;
+        break;
+      case "--check-sdk-runtime":
+        config.checkSdkRuntime = true;
         break;
       case "--resume": {
         // --resume can optionally take a session ID argument
