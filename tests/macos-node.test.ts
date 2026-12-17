@@ -1,5 +1,11 @@
 import { createRequire } from "node:module";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,7 +34,9 @@ const { ensureMacosNode } = require("../scripts/macos-node.cjs") as {
 
 const tempDirs: string[] = [];
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "hyperagent-macos-node-"));
+  const dir = realpathSync(
+    mkdtempSync(join(tmpdir(), "hyperagent-macos-node-")),
+  );
   tempDirs.push(dir);
   const execPath = join(dir, "original-node");
   const entitlements = join(dir, "entitlements.plist");
@@ -72,6 +80,9 @@ describe("macOS Node signing", () => {
     expect(smoke).toContain('run(publicBin, ["--version"], { env })');
     expect(smoke).toContain(
       'run(unsigned, [launcher, "--check-sdk-runtime"], { env })',
+    );
+    expect(smoke).toContain(
+      'run("/usr/bin/codesign", ["-f", "-s", "-", unsigned])',
     );
   });
 

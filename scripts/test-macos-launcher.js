@@ -29,7 +29,7 @@ function run(command, args, options = {}) {
   assert.equal(
     result.status,
     0,
-    `${command} ${args.join(" ")}\n${result.stdout ?? ""}\n${result.stderr ?? ""}`,
+    `${command} ${args.join(" ")}\n${result.stdout ?? ""}\n${result.stderr ?? ""}\n${result.signal ? `signal: ${result.signal}` : ""}`,
   );
   return result;
 }
@@ -51,10 +51,14 @@ function entitled(binary) {
 try {
   mkdirSync(home, { recursive: true });
   cpSync(process.execPath, unsigned, { dereference: true });
-  // CI's Node may already be signed. Strip it to simulate an ordinary npm install.
-  if (entitled(unsigned))
-    run("/usr/bin/codesign", ["--remove-signature", unsigned]);
+  // ARM64 macOS requires even an unentitled binary to have an ad-hoc signature.
+  // Replace any inherited signature without modifying the shared Node.
+  run("/usr/bin/codesign", ["-f", "-s", "-", unsigned]);
   assert.equal(entitled(unsigned), false);
+  assert.match(
+    run(unsigned, ["-p", "process.versions.node"], { env }).stdout,
+    /\d+\.\d+\.\d+/,
+  );
   const publicVersion = run(publicBin, ["--version"], { env });
   assert.match(publicVersion.stdout, /\d+\.\d+\.\d+/);
 
