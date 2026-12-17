@@ -48,11 +48,13 @@ node scripts/test-native-runtime.js
 
 The setup script signs a private Node copy, leaving your shared Node installation
 untouched. It also exposes Rust's `llvm-ar`: Apple's `ar` cannot archive the ELF
-guest objects. Keep that PATH when starting HyperAgent. Cargo's macOS runner signs
-analysis host test executables before execution. CI performs the same setup.
-For an npm install, sign a private Node copy with the entitlement in
-[`scripts/macos-entitlements.plist`](../scripts/macos-entitlements.plist), and put
-that copy first on PATH.
+guest objects. Keep that PATH when starting HyperAgent from source. Cargo's macOS
+runner signs analysis host test executables before execution. CI performs the same setup.
+For npm or standalone installs, install Xcode command-line tools
+(`xcode-select --install`). The launcher automatically signs and reuses a private
+copy of ARM64 Node in `~/.hyperagent/macos-node/` on first launch; it does not
+modify the shared Node installation or require this repository. `--version` and
+`--help` do not need signing.
 
 ### Windows ARM64
 

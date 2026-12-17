@@ -150,6 +150,10 @@ jobs:
         if: matrix.platform.name == 'linux-kvm-x64' && matrix.config == 'release'
         run: node scripts/test-copilot-runtime.js
 
+      - name: Apple Silicon unsigned Node launcher smoke test
+        if: matrix.platform.name == 'macos-hvf-arm64' && matrix.config == 'release'
+        run: node scripts/test-macos-launcher.js
+
       - name: Run tests
         run: npm test
 
