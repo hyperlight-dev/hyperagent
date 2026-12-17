@@ -8,7 +8,7 @@
 import type {
   CopilotSession,
   AssistantMessageEvent,
-} from "@github/copilot-sdk";
+} from "@microsoft/copilot-sdk";
 import { C, ANSI } from "./ansi.js";
 import type { AgentState } from "./state.js";
 import type { Spinner } from "./spinner.js";
@@ -510,13 +510,10 @@ export function registerEventHandler(
         break;
       }
 
-      case "tool.execution_partial_result": {
-        // Partial tool output — log in debug mode for diagnostics.
-        // Data: { toolCallId, partialOutput }
+      case "tool.shell_output": {
+        // Live append-only shell chunks; not replayed after resume.
         if (state.debugEnabled) {
-          const partial =
-            (event.data as { partialOutput?: string })?.partialOutput ?? "";
-          debugLog(`partial result: ${partial.slice(0, 200)}`);
+          debugLog(`shell output: ${event.data.text.slice(0, 200)}`);
         }
         break;
       }

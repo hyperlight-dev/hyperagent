@@ -142,9 +142,7 @@ is also blocked — `execute_bash` is Hyperagent's own sandboxed bash interprete
 | `mcp_server_info`    | Inspect MCP server tools and generated declarations                  |
 | `manage_mcp`         | Connect or disconnect MCP servers                                    |
 | `sandbox_help`       | On-demand guidance: patterns, state, binary I/O, fetch, debugging    |
-| `report_intent`      | Protocol tool used by the model to signal intent                     |
-| `ask_user`           | Ask the user structured questions (free-form or multiple choice)     |
-| `llm_thought`        | _(tune mode only)_ Log structured reasoning for prompt engineering   |
+| `skill`              | Load a selected SDK skill into the conversation                      |
 
 ## Profiles
 

@@ -19,7 +19,7 @@ import {
   approveAll,
   type CopilotClient,
   type SessionEvent,
-} from "@github/copilot-sdk";
+} from "@microsoft/copilot-sdk";
 import type {
   PluginManifest,
   AuditResult,
@@ -593,16 +593,16 @@ export async function deepAudit(
     trace("phase: createSession");
     session = await client.createSession({
       model,
-      onPermissionRequest: approveAll,
+      permissions: { onRequest: approveAll },
       // Streaming MUST be explicitly true — omitting it can result in
       // non-streaming mode where no message_delta or reasoning_delta
       // events fire, leaving the user staring at a dead spinner.
-      streaming: true,
+      events: { streaming: true },
       // Disable ALL built-in tools — the audit session must analyse
       // only the sanitized source we provide in the prompt, not read
       // the original un-sanitized file from disk via subagents.
       // This also eliminates subagent spawning and tool call overhead.
-      availableTools: [],
+      tools: { availableTools: [] },
       systemMessage: {
         mode: "replace" as const,
         content:
@@ -611,7 +611,7 @@ export async function deepAudit(
       // Audit reasoning effort — defaults to medium, configurable via
       // /reasoning audit <level>. Note: high/xhigh may trigger opaque
       // extended reasoning with no visible output during continuation.
-      reasoningEffort: effectiveEffort,
+      inference: { reasoningEffort: effectiveEffort },
     });
     trace(`phase: session created (${session.sessionId})`);
     // Capture in a const so TypeScript narrows away null inside
@@ -968,17 +968,10 @@ export async function deepAudit(
     };
   } finally {
     // Clean up the one-shot audit session.
-    // SDK's session.disconnect() releases local handlers but does NOT
-    // remove the session from client.sessions — the zombie entry
-    // persists and can cause duplicate event dispatch. We must
-    // evict it ourselves.
+    // SDK's session.disconnect() releases the session from its owning client.
     if (session) {
       try {
-        const auditSessionId = session.sessionId;
-        const sessionsMap = (client as any).sessions as
-          Map<string, unknown> | undefined;
         await session.disconnect();
-        sessionsMap?.delete(auditSessionId);
       } catch {
         // Best-effort cleanup — don't mask the original error
       }

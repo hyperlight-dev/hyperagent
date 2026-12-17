@@ -6,7 +6,7 @@
 // The result is a self-contained directory that can be added to PATH.
 //
 // Usage:
-//   node scripts/build-binary.js [--release]
+//   node scripts/build-binary.js [--release] [--bundle-copilot-runtime]
 //
 // Output:
 //   dist/bin/hyperagent       - Launcher script (add to PATH or symlink)
@@ -126,9 +126,6 @@ const bannerJs = [
   "const __bundled_import_meta_url = require('url').pathToFileURL(__filename).href;",
   "const __bundled_import_meta_resolve = (specifier) => {",
   "  const LIB_DIR = process.env.HYPERAGENT_LIB_DIR || require('path').dirname(__filename);",
-  "  if (specifier === '@github/copilot/sdk') {",
-  "    return require('url').pathToFileURL(require('path').join(LIB_DIR, 'node_modules/@github/copilot/sdk/index.js')).href;",
-  "  }",
   "  const { createRequire } = require('node:module');",
   "  const req = createRequire(__filename);",
   "  return require('url').pathToFileURL(req.resolve(specifier)).href;",
@@ -406,11 +403,42 @@ if (existsSync(m365CatalogSrc)) {
 
 // Copy @github/copilot CLI (needed by copilot-sdk at runtime)
 // The SDK uses import.meta.resolve("@github/copilot/sdk") to find the CLI
-console.log("📦 Copying Copilot CLI runtime...");
+console.log("📦 Preparing Copilot runtime...");
 const copilotSrc = join(ROOT, "node_modules/@github/copilot");
 const copilotDst = join(LIB_DIR, "node_modules/@github/copilot");
 if (existsSync(copilotSrc)) {
-  copyDirRecursive(copilotSrc, copilotDst);
+  console.log(
+    "Ignoring legacy @github/copilot package; using Microsoft SDK runtime.",
+  );
+}
+
+// Remove stale v1 CLI copies from previously generated distributions.
+if (existsSync(copilotDst)) {
+  rmSync(copilotDst, { recursive: true, force: true });
+}
+
+// The SDK resolves @microsoft/copilot-sdk-<platform> through Node module paths.
+// npm installs that optional dependency for published packages; Docker copies only
+// dist, so its build opts in to embedding the current platform runtime.
+const bundleCopilotRuntime = process.argv.includes("--bundle-copilot-runtime");
+const copilotScope = join(LIB_DIR, "node_modules", "@microsoft");
+if (bundleCopilotRuntime) {
+  const copilotPlatform =
+    process.platform === "linux" && isMusl() ? "linuxmusl" : process.platform;
+  const runtimePackage = `copilot-sdk-${copilotPlatform}-${process.arch}`;
+  const runtimeSrc = join(ROOT, "node_modules", "@microsoft", runtimePackage);
+  if (!existsSync(runtimeSrc)) {
+    console.error(`❌ Copilot runtime package not found: ${runtimeSrc}`);
+    process.exit(1);
+  }
+  console.log(`📦 Bundling Copilot runtime: ${runtimePackage}`);
+  copyDirRecursive(runtimeSrc, join(copilotScope, runtimePackage));
+} else if (existsSync(copilotScope)) {
+  for (const entry of readdirSync(copilotScope)) {
+    if (entry.startsWith("copilot-sdk-")) {
+      rmSync(join(copilotScope, entry), { recursive: true, force: true });
+    }
+  }
 }
 
 // ── Step 6: Create launcher script ─────────────────────────────────────
@@ -437,7 +465,7 @@ const Module = require('node:module');
 const LIB_DIR = __dirname;
 
 // Add our bundled node_modules to the search path
-// This is needed for import.meta.resolve to find @github/copilot
+// This is needed for module resolution to find bundled dependencies.
 const bundledNodeModules = join(LIB_DIR, 'node_modules');
 if (!process.env.NODE_PATH) {
   process.env.NODE_PATH = bundledNodeModules;

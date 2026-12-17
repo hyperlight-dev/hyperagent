@@ -12,7 +12,7 @@
 //   3. disableAbortOnEsc() — remove listener, restore readline control
 // ─────────────────────────────────────────────────────────────────────
 
-import type { CopilotSession } from "@github/copilot-sdk";
+import type { CopilotSession } from "@microsoft/copilot-sdk";
 import type { AgentState } from "./state.js";
 import type { Spinner } from "./spinner.js";
 import { C } from "./ansi.js";

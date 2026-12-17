@@ -51,7 +51,7 @@ COPY tsconfig.json ./
 # Build the binary. VERSION must be provided via --build-arg.
 ARG VERSION
 RUN if [ -z "$VERSION" ]; then echo "ERROR: VERSION build arg is required. Use: docker build --build-arg VERSION=x.y.z" && exit 1; fi
-RUN VERSION="${VERSION}" node scripts/build-binary.js --release
+RUN VERSION="${VERSION}" node scripts/build-binary.js --release --bundle-copilot-runtime
 
 # ============================================
 # Stage 2: Runtime image (minimal)
