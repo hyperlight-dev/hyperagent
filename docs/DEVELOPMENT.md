@@ -26,7 +26,7 @@ just test
 ```
 
 Host crates use Rust 1.99.1; both Hyperlight guests use Rust 1.90 and
-`cargo-hyperlight` 0.1.15. `just ensure-tools` installs these pinned toolchains.
+`cargo-hyperlight` 0.1.16. `just ensure-tools` installs these pinned toolchains.
 Guest architecture follows the host target (`x86_64` or `aarch64`), including
 cross-built host addons.
 

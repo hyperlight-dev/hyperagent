@@ -28,7 +28,7 @@ This crate provides secure code analysis operations that run inside a Hyperlight
 
 ### Prerequisites
 
-- Rust 1.99.1 for the host, Rust 1.90 with rust-src/llvm-tools for the guest, and cargo-hyperlight 0.1.15 (installed by root `just ensure-tools`)
+- Rust 1.99.1 for the host, Rust 1.90 with rust-src/llvm-tools for the guest, and cargo-hyperlight 0.1.16 (installed by root `just ensure-tools`)
 - Node.js >= 22, matching the native addon architecture
 - Just command runner (`cargo install just`)
 - Hypervisor support:
