@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
 const bundled = process.argv.includes("--bundled");
+const packageArg = process.argv.indexOf("--package-root");
+const packageRoot =
+  packageArg < 0 ? null : resolve(process.argv[packageArg + 1]);
+const lib = packageRoot ? join(packageRoot, "dist", "lib") : null;
 const { HostFunctionModule, SandboxBuilder } = require(
-  bundled ? "../dist/lib/js-host-api/lib.cjs" : "../deps/js-host-api/lib.js",
+  lib
+    ? join(lib, "js-host-api", "lib.cjs")
+    : bundled
+      ? "../dist/lib/js-host-api/lib.cjs"
+      : "../deps/js-host-api/lib.js",
 );
 const analysisPath = require.resolve(
-  bundled
-    ? "../dist/lib/node_modules/hyperlight-analysis/index.js"
-    : "../src/code-validator/guest/index.js",
+  lib
+    ? join(lib, "node_modules", "hyperlight-analysis", "index.js")
+    : bundled
+      ? "../dist/lib/node_modules/hyperlight-analysis/index.js"
+      : "../src/code-validator/guest/index.js",
 );
 
 // Each addon statically links Hyperlight; HVF permits only one VM per process.

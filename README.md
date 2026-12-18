@@ -6,7 +6,7 @@ It is built for useful, bounded work: data analysis, document generation, API wo
 
 > **Warning:** HyperAgent is pre-release software created by AI. Not for production use. Be careful where you run it and what you do with it. Consider running it in a container.
 >
-> **Platform note:** HyperAgent requires hardware virtualization: Linux with KVM, Azure Linux with MSHV, Windows with WHP, or WSL2 with KVM. It does not currently run on macOS [because of this Hyperlight issue](https://github.com/hyperlight-dev/hyperlight/issues/45).
+> **Platform note:** HyperAgent requires hardware virtualization: Linux with KVM, Azure Linux with MSHV, Windows with WHP, WSL2 with KVM, or Apple Silicon macOS with Hypervisor.framework. Intel macOS is not supported.
 
 ## Quick Install
 
@@ -19,7 +19,7 @@ npm install -g @hyperlight-dev/hyperagent
 hyperagent
 ```
 
-Requires Node.js 22+ and hardware virtualization (Linux/KVM, Windows/WHP, Azure Linux/MSHV, or WSL2/KVM). For Docker, building from source, and full prerequisites, see [Install and Run](#install-and-run) below.
+Requires Node.js 22+ and hardware virtualization. Apple Silicon users need Xcode command-line tools (`xcode-select --install`); HyperAgent signs a private Node copy automatically on first launch. For Docker, building from source, and full prerequisites, see [Install and Run](#install-and-run) below.
 
 ## Why HyperAgent?
 
@@ -273,8 +273,7 @@ Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) before 
 
 Native packages include Linux x64 glibc/musl, Linux ARM64 glibc, Windows x64/ARM64, and macOS ARM64 addons. Intel macOS and Linux ARM64 musl are not included. The Docker image remains Linux x64.
 
-On macOS, the Node executable must be signed with the Hypervisor entitlement.
-See [macOS setup](docs/DEVELOPMENT.md#macos-apple-silicon) before building or running.
+On Apple Silicon, install Xcode command-line tools (`xcode-select --install`). The npm and standalone launchers automatically sign a private copy of your ARM64 Node executable on first launch and reuse it from `~/.hyperagent/macos-node/`. The shared Node installation is not modified. If signing fails, install the command-line tools and retry. Intel macOS is unsupported. See [macOS setup](docs/DEVELOPMENT.md#macos-apple-silicon) for source builds.
 
 ### GitHub Authentication
 

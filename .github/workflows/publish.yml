@@ -348,6 +348,55 @@ jobs:
               echo "✅ smoke passed on ${VERSION}"
             '
 
+  # Install the actual published tarball on Apple Silicon. The checkout only
+  # supplies the smoke harness; native addons and launcher come from npm.
+  smoke-test-macos:
+    name: Smoke test (macOS ARM64 npm package)
+    needs: [publish-npm]
+    runs-on: [self-hosted, macos, arm64, hvf]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          architecture: arm64
+      - name: Install and test the published npm package
+        env:
+          RAW_VERSION: ${{ github.event.release.tag_name || inputs.version }}
+        run: |
+          VERSION="${RAW_VERSION#v}"
+          for i in $(seq 1 30); do
+            ACTUAL=$(npm view "@hyperlight-dev/hyperagent@$VERSION" version 2>/dev/null || true)
+            if [ "$ACTUAL" = "$VERSION" ]; then
+              TARBALL=$(npm view "@hyperlight-dev/hyperagent@$VERSION" dist.tarball 2>/dev/null || true)
+              EXPECTED=$(npm view "@hyperlight-dev/hyperagent@$VERSION" dist.shasum 2>/dev/null || true)
+              TMP=$(mktemp)
+              if [ -n "$TARBALL" ] && [ -n "$EXPECTED" ] && curl -fsSL "$TARBALL" -o "$TMP"; then
+                FOUND=$(shasum -a 1 "$TMP" | awk '{print $1}')
+                rm -f "$TMP"
+                if [ "$FOUND" = "$EXPECTED" ]; then
+                  echo "npm metadata and tarball verified ($EXPECTED)"
+                  break
+                fi
+                echo "tarball shasum mismatch on attempt $i"
+              else
+                rm -f "$TMP"
+                echo "metadata visible, tarball not fetchable yet (attempt $i)"
+              fi
+            fi
+            if [ "$i" = 30 ]; then
+              echo "npm metadata/tarball not installable after 300s"
+              exit 1
+            fi
+            sleep 10
+          done
+          PREFIX="$RUNNER_TEMP/hyperagent-npm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$PREFIX"
+          npm install -g --prefix "$PREFIX" --no-audit --no-fund "@hyperlight-dev/hyperagent@$VERSION"
+          PACKAGE="$PREFIX/lib/node_modules/@hyperlight-dev/hyperagent"
+          "$PACKAGE/dist/bin/hyperagent" --version | grep -F "$VERSION"
+          node scripts/test-macos-launcher.js --package-root "$PACKAGE"
+
   # Build and publish Docker image (after tests pass)
   publish-docker:
     name: Publish to GitHub Container Registry

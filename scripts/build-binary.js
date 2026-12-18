@@ -155,6 +155,15 @@ try {
     ...(isRelease ? { minify: true, treeShaking: true } : {}),
     ...(!isRelease ? { keepNames: true, sourcemap: "inline" } : {}),
   });
+  await esbuild.build({
+    entryPoints: [join(ROOT, "src/agent/cli-parser.ts")],
+    bundle: true,
+    platform: "node",
+    target: "node22",
+    format: "cjs",
+    outfile: join(LIB_DIR, "cli-parser.cjs"),
+    ...(isRelease ? { minify: true, treeShaking: true } : {}),
+  });
 } catch (e) {
   console.error("❌ esbuild bundling failed:", e.message);
   process.exit(1);
@@ -400,9 +409,12 @@ const m365CatalogSrc = join(ROOT, "scripts", "m365-mcp-servers.json");
 if (existsSync(m365CatalogSrc)) {
   copyFileSync(m365CatalogSrc, join(scriptsDst, "m365-mcp-servers.json"));
 }
+for (const file of ["macos-node.cjs", "macos-entitlements.plist"]) {
+  copyFileSync(join(ROOT, "scripts", file), join(scriptsDst, file));
+}
 
-// Copy @github/copilot CLI (needed by copilot-sdk at runtime)
-// The SDK uses import.meta.resolve("@github/copilot/sdk") to find the CLI
+// Copy the matching Microsoft Copilot runtime (not the deprecated GitHub CLI).
+// The SDK resolves @microsoft/copilot-sdk-<platform> through Node module paths.
 console.log("📦 Preparing Copilot runtime...");
 const copilotSrc = join(ROOT, "node_modules/@github/copilot");
 const copilotDst = join(LIB_DIR, "node_modules/@github/copilot");
@@ -460,7 +472,7 @@ const launcher = `#!/bin/sh
 SELF="$0"
 case "$SELF" in */*) ;; *) SELF="$(command -v -- "$SELF")" ;; esac
 # Resolve symlinks so this works when npm links the bin globally
-SELF="$(readlink -f "$SELF" 2>/dev/null || realpath "$SELF" 2>/dev/null || echo "$SELF")"
+SELF="$(readlink -f "$SELF" 2>/dev/null || realpath "$SELF" 2>/dev/null || node -p 'require("node:fs").realpathSync(process.argv[1])' "$SELF" 2>/dev/null || echo "$SELF")"
 SCRIPT_DIR="$(cd "$(dirname "$SELF")" && pwd)"
 exec node --no-warnings "\${SCRIPT_DIR}/../lib/hyperagent-launcher.cjs" "$@"
 `;
@@ -471,6 +483,15 @@ const { dirname, join } = require('node:path');
 const Module = require('node:module');
 
 const LIB_DIR = __dirname;
+const args = process.argv.slice(2);
+if (process.platform === 'darwin' && process.arch === 'arm64' && !require(join(LIB_DIR, 'cli-parser.cjs')).getCliEarlyExit(args)) {
+  const { ensureMacosNode, runSignedNode } = require(join(LIB_DIR, 'scripts', 'macos-node.cjs'));
+  const signedNode = ensureMacosNode();
+  if (signedNode) {
+    runSignedNode(signedNode, [...process.execArgv, __filename, ...args]);
+    return;
+  }
+}
 
 // Add our bundled node_modules to the search path
 // This is needed for module resolution to find bundled dependencies.

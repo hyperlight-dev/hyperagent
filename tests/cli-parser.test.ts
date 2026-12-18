@@ -10,7 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseCliArgs } from "../src/agent/cli-parser.js";
+import { getCliEarlyExit, parseCliArgs } from "../src/agent/cli-parser.js";
 
 // Env vars that parseCliArgs consults at call-time. Snapshot and restore
 // around each test so the host environment can't leak into assertions.
@@ -43,6 +43,38 @@ describe("parseCliArgs — breaking flag cleanup", () => {
       }
     }
     vi.restoreAllMocks();
+  });
+
+  describe("standalone early exit classification", () => {
+    it("recognizes real help/version flags without printing or reading prompt files", () => {
+      for (const args of [
+        ["--help"],
+        ["-h"],
+        ["--version"],
+        ["-v"],
+        ["--verbose", "--help"],
+        ["--prompt-file", "/missing", "--help"],
+        ["--help", "--model"],
+      ]) {
+        expect(getCliEarlyExit(args)).toBe(true);
+      }
+      expect(getCliEarlyExit(["--prompt-file", "/missing"])).toBe(false);
+    });
+
+    it("does not mistake option values or MCP passthrough for flags", () => {
+      for (const args of [
+        ["--prompt", "--help"],
+        ["--prompt", "-v"],
+        ["--model", "--version"],
+        ["--skill", "--help"],
+        ["--resume", "-v"],
+        ["--mcp-add-http", "--help"],
+        ["--mcp-setup-fabric-rti", "--version"],
+      ]) {
+        expect(getCliEarlyExit(args)).toBe(false);
+      }
+      expect(getCliEarlyExit(["--prompt", "--help", "--version"])).toBe(true);
+    });
   });
 
   // ── --check-sdk-runtime ──────────────────────────────────────────

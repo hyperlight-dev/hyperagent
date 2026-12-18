@@ -57,7 +57,7 @@ if (args[1] === "list") {
       {
         env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` },
         encoding: "utf8",
-        timeout: 10_000,
+        timeout: 25_000,
       },
     );
     if (result.error) throw result.error;

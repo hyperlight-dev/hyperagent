@@ -128,6 +128,8 @@ export interface CliConfig {
    * Show version and exit.
    */
   showVersion: boolean;
+  /** Parsed help request when the standalone launcher defers printing usage. */
+  showHelp: boolean;
   /**
    * Standalone MCP setup/config command. Runs and exits before agent startup.
    */
@@ -238,6 +240,7 @@ Environment variables (overridden by CLI flags):
  */
 export function parseCliArgs(
   argv: string[] = process.argv.slice(2),
+  options: { deferHelp?: boolean; readPromptFile?: boolean } = {},
 ): CliConfig {
   const config: CliConfig = {
     model: process.env.COPILOT_MODEL || "claude-opus-5.5",
@@ -277,6 +280,7 @@ export function parseCliArgs(
     skipSuggest: process.env.HYPERAGENT_SKIP_SUGGEST === "1",
     outputThreshold: process.env.HYPERAGENT_OUTPUT_THRESHOLD_BYTES || "20480",
     showVersion: false,
+    showHelp: false,
   };
 
   let i = 0;
@@ -517,6 +521,10 @@ export function parseCliArgs(
         break;
       case "--help":
       case "-h":
+        if (options.deferHelp) {
+          config.showHelp = true;
+          return config;
+        }
         printUsage();
         break;
       default:
@@ -530,7 +538,7 @@ export function parseCliArgs(
 
   // Resolve --prompt-file: read prompt from file if --prompt wasn't given directly.
   // CLI --prompt always wins over --prompt-file.
-  if (!config.prompt && config.promptFile) {
+  if (options.readPromptFile !== false && !config.prompt && config.promptFile) {
     try {
       config.prompt = readFileSync(config.promptFile, "utf-8").trim();
     } catch (err: unknown) {
@@ -543,4 +551,10 @@ export function parseCliArgs(
   }
 
   return config;
+}
+
+/** Classify actual CLI flags, not flag-like values consumed by options. */
+export function getCliEarlyExit(argv: string[]): boolean {
+  const cli = parseCliArgs(argv, { deferHelp: true, readPromptFile: false });
+  return cli.showHelp || cli.showVersion;
 }
