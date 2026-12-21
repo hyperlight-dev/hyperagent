@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- **Apple Silicon npm installs required manual Node signing** — the launcher now signs and reuses a private copy of ARM64 Node with the Hypervisor entitlement, leaving the shared Node untouched. The published tarball includes the signing helper and entitlement, and CI tests the installed package from an unsigned Node.
 - **`--verbose` ignored non-sandbox tool result bodies** — the event handler returned early for anything other than `execute_javascript` / `execute_bash`, so `plugin_info`, `module_info`, `report_intent`, `register_handler`, and friends always rendered as a terse `✅ Done` even in verbose mode. The early-return is gone; `--verbose` now prints sandbox tool bodies and `--very-verbose` prints every tool body.
 
 ## [v0.6.1] - 2026-05-15
