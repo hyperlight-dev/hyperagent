@@ -86,11 +86,26 @@ function runSignedNode(binary, args, target = process, options = {}) {
     // signals do not hit it directly and then get forwarded a second time.
     detached: process.platform !== "win32",
   });
-  const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
+  const signals = [
+    "SIGTERM",
+    "SIGINT",
+    "SIGHUP",
+    ...(process.platform !== "win32" ? ["SIGWINCH", "SIGQUIT"] : []),
+  ];
   const handlers = new Map();
   for (const signal of signals) {
     const handler = () => {
-      if (child.pid) child.kill(signal);
+      if (child.pid) {
+        if (process.platform === "win32") {
+          child.kill(signal);
+        } else {
+          try {
+            target.kill(-child.pid, signal);
+          } catch (error) {
+            if (error.code !== "ESRCH") throw error;
+          }
+        }
+      }
     };
     handlers.set(signal, handler);
     target.on(signal, handler);
