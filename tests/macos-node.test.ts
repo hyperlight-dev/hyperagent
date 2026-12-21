@@ -12,26 +12,56 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { ensureMacosNode } = require("../scripts/macos-node.cjs") as {
-  ensureMacosNode: (options: {
-    platform?: string;
-    arch?: string;
-    execPath: string;
-    home: string;
-    entitlements: string;
-    version?: string;
-    run: (
-      command: string,
+const { ensureMacosNode, runSignedNode } =
+  require("../scripts/macos-node.cjs") as {
+    ensureMacosNode: (options: {
+      platform?: string;
+      arch?: string;
+      execPath: string;
+      home: string;
+      entitlements: string;
+      version?: string;
+      run: (
+        command: string,
+        args: string[],
+        options: object,
+      ) => {
+        status: number;
+        stdout?: string;
+        stderr?: string;
+        error?: Error;
+      };
+    }) => string | null;
+    runSignedNode: (
+      binary: string,
       args: string[],
-      options: object,
-    ) => {
-      status: number;
-      stdout?: string;
-      stderr?: string;
-      error?: Error;
-    };
-  }) => string | null;
-};
+      target?: {
+        on(event: string, handler: () => void): void;
+        removeListener(event: string, handler: () => void): void;
+        exit(code: number): void;
+        kill(pid: number, signal: NodeJS.Signals): void;
+        pid: number;
+      },
+      options?: {
+        spawnProcess?: (
+          binary: string,
+          args: string[],
+          options: { stdio: "inherit"; detached: boolean },
+        ) => {
+          pid?: number;
+          kill(signal: NodeJS.Signals): void;
+          once(event: "error", handler: (error: Error) => void): void;
+          once(
+            event: "exit",
+            handler: (
+              code: number | null,
+              signal: NodeJS.Signals | null,
+            ) => void,
+          ): void;
+        };
+      },
+    ) => unknown;
+  };
 
 const tempDirs: string[] = [];
 function fixture() {
@@ -90,6 +120,36 @@ describe("macOS Node signing", () => {
     expect(smoke).toContain(
       'run("/usr/bin/codesign", ["-f", "-s", "-", unsigned])',
     );
+  });
+
+  it("spawns signed child detached on POSIX", () => {
+    let capturedOptions: { stdio: "inherit"; detached: boolean } | null = null;
+    const child = {
+      pid: 123,
+      kill: () => undefined,
+      once: () => undefined,
+    };
+    runSignedNode(
+      process.execPath,
+      ["-v"],
+      {
+        on: () => undefined,
+        removeListener: () => undefined,
+        exit: () => undefined,
+        kill: () => undefined,
+        pid: 999,
+      },
+      {
+        spawnProcess: (_binary, _args, options) => {
+          capturedOptions = options;
+          return child;
+        },
+      },
+    );
+    expect(capturedOptions).toEqual({
+      stdio: "inherit",
+      detached: process.platform !== "win32",
+    });
   });
 
   it.skipIf(process.platform === "win32")(

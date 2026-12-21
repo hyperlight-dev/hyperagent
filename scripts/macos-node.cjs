@@ -78,8 +78,14 @@ function ensureMacosNode({
   return binary;
 }
 
-function runSignedNode(binary, args, target = process) {
-  const child = spawn(binary, args, { stdio: "inherit" });
+function runSignedNode(binary, args, target = process, options = {}) {
+  const { spawnProcess = spawn } = options;
+  const child = spawnProcess(binary, args, {
+    stdio: "inherit",
+    // On POSIX, move child into its own process group so terminal/group
+    // signals do not hit it directly and then get forwarded a second time.
+    detached: process.platform !== "win32",
+  });
   const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
   const handlers = new Map();
   for (const signal of signals) {
