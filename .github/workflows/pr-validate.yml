@@ -75,7 +75,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+      - uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e # v2.3.3
 
       # PDF visual regression tests run on a dedicated ubuntu-22.04 hosted
       # runner (see pdf-visual job below) so goldens are pixel-matched against
@@ -219,7 +219,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+      - uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e # v2.3.3
 
       - name: Setup
         run: just setup
@@ -242,7 +242,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+      - uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e # v2.3.3
 
       - name: Install PDF test dependencies
         run: just install-pdf-deps
@@ -275,7 +275,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: hyperlight-dev/ci-setup-workflow@4d0ef39d68c7b35f36a2684cc2da969f85ebab69 # v2.3.2
+      - uses: hyperlight-dev/ci-setup-workflow@7c7edfb518d7a88655ba5f3568dde453c95aff1e # v2.3.3
 
       - name: Setup
         run: just setup
