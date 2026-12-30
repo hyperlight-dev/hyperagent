@@ -28,7 +28,7 @@
     "prepublishOnly": "napi prepublish -t npm"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.12.0",
+    "@napi-rs/cli": "^3.13.0",
     "vitest": "^5.1.2"
   },
   "engines": {
